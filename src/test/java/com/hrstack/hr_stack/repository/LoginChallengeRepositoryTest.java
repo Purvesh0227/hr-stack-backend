@@ -46,7 +46,7 @@ class LoginChallengeRepositoryTest {
         // 1. Create an Organization first
         Organization org = new Organization();
         org.setName("Test Repo Org");
-        org.setOrgCode("REPO_ORG");
+        org.setOrgCode("REPOORG");
         org.setStatus("ACTIVE");
         org.setSource("SYSTEM_ADMIN_CREATED");
         org.setCreatedOn(now);
