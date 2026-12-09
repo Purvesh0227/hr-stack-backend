@@ -14,6 +14,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.http.HttpMethod;
 
 import java.util.List;
 
@@ -22,11 +23,12 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final OrgStatusFilter orgStatusFilter;
 
-    public SecurityConfig(
-            JwtAuthenticationFilter jwtAuthenticationFilter) {
-
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
+                          OrgStatusFilter orgStatusFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.orgStatusFilter = orgStatusFilter;
     }
 
     @Bean
@@ -75,6 +77,10 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/health"
                         ).permitAll()
+
+                        // Invitation links are opened by people who are not logged in yet
+                        .requestMatchers(HttpMethod.GET, "/invitation/validate").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/invitation/accept").permitAll()
 
                         // Frontend Static Resources (React)
 
@@ -159,6 +165,9 @@ public class SecurityConfig {
                                 "/employee/attendance/qr/mark"
                         ).hasAnyRole("ADMIN", "EMPLOYEE")
 
+                        //organization
+                        .requestMatchers("/organization/me").authenticated()
+                        .requestMatchers("/organization/**").hasRole("SYSTEM_ADMIN")
 
                         // All remaining APIs
                         .anyRequest().authenticated()
@@ -168,7 +177,11 @@ public class SecurityConfig {
                 .addFilterBefore(
                         jwtAuthenticationFilter,
                         UsernamePasswordAuthenticationFilter.class
-                );
+                )
+
+                // JWT filter
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(orgStatusFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

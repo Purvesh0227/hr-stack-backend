@@ -27,6 +27,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import static org.apache.commons.io.FilenameUtils.getExtension;
+import com.hrstack.hr_stack.security.Roles;
 
 @Service
 public class EmployeeService {
@@ -242,35 +243,38 @@ public class EmployeeService {
             String search, String status, Long from, Long to,
             int page, int size) {
 
-        return searchByRole("EMPLOYEE", search, status, from, to, page, size);
+        // Validate input first, so bad input never reaches the database
+        String statusFilter = normalizeStatus(status);
+        long fromMillis = from == null ? 0L : Math.max(from, 0L);
+        long toMillis = to == null ? Long.MAX_VALUE : to;
+        validateDateRange(fromMillis, toMillis);
+
+        return searchByRole("EMPLOYEE", search, statusFilter,
+                fromMillis, toMillis, page, size);
     }
 
 
     private PageResponse<Employee> searchByRole(
-            String role, String search, String status, Long from, Long to,
-            int page, int size) {
+            String role, String search, String statusFilter,
+            long fromMillis, long toMillis, int page, int size) {
+
+        // 1. Get current logged-in user
+        String currentEmail = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication().getName();
+
+        Employee currentUser = employeeRepository.findByEmail(currentEmail)
+                .orElseThrow(() -> new BadRequestException("User not found"));
+
+        // 2. Get their org ID
+        UUID orgId = currentUser.getOrganizationId();
+
+        if (orgId == null) {
+            throw new BadRequestException("No organization linked to this account");
+        }
 
         String term = search == null ? "" : search.trim();
         if (term.length() > MAX_SEARCH_LENGTH) {
             term = term.substring(0, MAX_SEARCH_LENGTH);
-        }
-
-        // Only known statuses allowed (whitelist)
-        String statusFilter = "";
-        if (status != null && !status.isBlank()) {
-            try {
-                statusFilter = EmployeeStatus
-                        .valueOf(status.trim().toUpperCase()).name();
-            } catch (IllegalArgumentException e) {
-                throw new BadRequestException("Invalid status filter.");
-            }
-        }
-
-        long fromMillis = from == null ? 0L : Math.max(from, 0L);
-        long toMillis = to == null ? Long.MAX_VALUE : to;
-
-        if (fromMillis > toMillis) {
-            throw new BadRequestException("Start date cannot be after end date.");
         }
 
         int safePage = Math.max(page, 0);
@@ -279,10 +283,29 @@ public class EmployeeService {
         Pageable pageable = PageRequest.of(
                 safePage, safeSize, Sort.by(Sort.Direction.ASC, "empId"));
 
+        // 3. Pass orgId to the repository
         return PageResponse.from(
                 employeeRepository.searchByRole(
-                        role, statusFilter, fromMillis, toMillis,
+                        orgId, role, statusFilter, fromMillis, toMillis,
                         toLikePattern(term), pageable));
+    }
+
+    // Validates and normalizes the status filter. "" means no filter.
+    private String normalizeStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return "";
+        }
+        try {
+            return EmployeeStatus.valueOf(status.trim().toUpperCase()).name();
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid status filter.");
+        }
+    }
+
+    private void validateDateRange(long fromMillis, long toMillis) {
+        if (fromMillis > toMillis) {
+            throw new BadRequestException("Start date cannot be after end date.");
+        }
     }
 
     // Escapes % and _ so a user typing them can't change the search meaning
@@ -302,8 +325,12 @@ public class EmployeeService {
     public PageResponse<Employee> getAllAdmins(
             String search, Long from, Long to, int page, int size) {
 
+        long fromMillis = from == null ? 0L : Math.max(from, 0L);
+        long toMillis = to == null ? Long.MAX_VALUE : to;
+        validateDateRange(fromMillis, toMillis);
 
-        return searchByRole("ADMIN", search, "", from, to, page, size);
+        return searchByRole("ADMIN", search, "",
+                fromMillis, toMillis, page, size);
     }
 
 
@@ -801,6 +828,10 @@ public class EmployeeService {
             boolean enabled
     ) {
         Employee employee = getEmployeeByEmail(email);
+        if (!enabled && Roles.isSystemAdmin(employee.getRole())) {
+            throw new BadRequestException(
+                    "Two-factor authentication cannot be turned off for system admin.");
+        }
         employee.setTwoFactorEnabled(enabled);
         Employee savedEmployee = employeeRepository.save(employee);
         return savedEmployee.isTwoFactorEnabled();

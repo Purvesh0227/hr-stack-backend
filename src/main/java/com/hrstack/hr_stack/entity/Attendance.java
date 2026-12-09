@@ -32,6 +32,12 @@ public class Attendance {
     @Column(name = "attendance_date")
     private LocalDate attendanceDate;
 
+    @Column(name = "organization_id", nullable = false, updatable=false)
+    private UUID organizationId;
+
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+
     public Attendance() {
     }
 

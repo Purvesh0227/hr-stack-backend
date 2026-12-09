@@ -2,6 +2,7 @@ package com.hrstack.hr_stack.repository;
 
 import com.hrstack.hr_stack.entity.Employee;
 import com.hrstack.hr_stack.entity.LoginChallenge;
+import com.hrstack.hr_stack.entity.Organization;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,9 @@ class LoginChallengeRepositoryTest {
     private EmployeeRepository employeeRepository;
 
     @Autowired
+    private OrganizationRepository organizationRepository; // <-- ADDED
+
+    @Autowired
     private TestEntityManager entityManager;
 
     private UUID challengeId;
@@ -39,6 +43,17 @@ class LoginChallengeRepositoryTest {
     void seed() {
         long now = System.currentTimeMillis();
 
+        // 1. Create an Organization first
+        Organization org = new Organization();
+        org.setName("Test Repo Org");
+        org.setOrgCode("REPOORG");
+        org.setStatus("ACTIVE");
+        org.setSource("SYSTEM_ADMIN_CREATED");
+        org.setCreatedOn(now);
+        org.setUpdatedOn(now);
+        Organization savedOrg = entityManager.persistAndFlush(org);
+
+        // 2. Create the Employee and assign the Organization
         Employee employee = new Employee();
         // employee.setId(...) intentionally NOT set -> @GeneratedValue generates it
         employee.setEmpId("HRStack_2025_IT_REPO_001");
@@ -49,6 +64,7 @@ class LoginChallengeRepositoryTest {
         employee.setPassword("Test@1234");
         employee.setRole("EMPLOYEE");
         employee.setStatus("ACTIVE");
+        employee.setOrganizationId(savedOrg.getId()); // <-- ADDED
         employee.setCreatedOn(now);
         employee.setUpdatedOn(now);
 

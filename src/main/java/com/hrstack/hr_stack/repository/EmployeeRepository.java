@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Collection;
 
 public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
 
@@ -38,7 +39,8 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
 
     @Query("""
     SELECT e FROM Employee e
-    WHERE LOWER(e.role) = LOWER(:role)
+    WHERE e.organizationId = :orgId
+      AND LOWER(e.role) = LOWER(:role)
       AND (:status = '' OR e.status = :status)
       AND e.createdOn BETWEEN :from AND :to
       AND (
@@ -48,6 +50,7 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
       )
     """)
     Page<Employee> searchByRole(
+            @Param("orgId") UUID orgId,
             @Param("role") String role,
             @Param("status") String status,
             @Param("from") long from,
@@ -77,6 +80,12 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
     long countByCreatedOnBetween(Long start, Long end);
     long countByRoleAndCreatedOnBetween(String role, Long start, Long end);
     List<Employee> findTop5ByRoleOrderByCreatedOnDesc(String role);
+
+    // One query for a page of companies: [organizationId, adminCount]
+    @Query("select e.organizationId, count(e) from Employee e " +
+            "where e.organizationId in :orgIds and upper(e.role) = 'ADMIN' " +
+            "group by e.organizationId")
+    List<Object[]> countAdminsByOrganizationIds(@Param("orgIds") Collection<UUID> orgIds);
 
 
 }

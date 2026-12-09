@@ -109,6 +109,9 @@ public class Employee {
     @Column(name = "two_factor_enabled", nullable = false)
     private boolean twoFactorEnabled = true;
 
+    @Column(name = "organization_id")
+    private UUID organizationId;
+
     public Employee() {
     }
 
@@ -251,5 +254,13 @@ public class Employee {
 
     public void setTwoFactorEnabled(boolean twoFactorEnabled) {
         this.twoFactorEnabled = twoFactorEnabled;
+    }
+
+    public UUID getOrganizationId() {
+        return organizationId;
+    }
+
+    public void setOrganizationId(UUID organizationId) {
+        this.organizationId = organizationId;
     }
 }

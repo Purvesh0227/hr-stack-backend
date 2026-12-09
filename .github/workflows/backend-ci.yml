@@ -18,11 +18,12 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18
+        image: postgres:16-alpine
         env:
           POSTGRES_DB: hrstack_test
           POSTGRES_USER: hrstack_test_user
-          POSTGRES_PASSWORD: ci_test_only_password
+          POSTGRES_PASSWORD: hrstack_local_test_2026
+#          POSTGRES_PASSWORD: ci_test_only_password
         ports:
           - 5433:5432
         options: >-
@@ -35,7 +36,8 @@ jobs:
       SPRING_PROFILES_ACTIVE: test
       SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5433/hrstack_test
       SPRING_DATASOURCE_USERNAME: hrstack_test_user
-      SPRING_DATASOURCE_PASSWORD: ci_test_only_password
+      SPRING_DATASOURCE_PASSWORD: hrstack_local_test_2026
+#      SPRING_DATASOURCE_PASSWORD: ci_test_only_password
       S3_ENDPOINT: http://localhost:9000
 
     steps:

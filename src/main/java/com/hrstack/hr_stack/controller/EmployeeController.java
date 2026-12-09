@@ -25,6 +25,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.Map;
 
+import com.hrstack.hr_stack.security.Roles;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -183,7 +185,10 @@ public class EmployeeController {
         }
         loginRateLimiter.reset(key);
 
-        if (loginOtpService.isEnabled() && employee.isTwoFactorEnabled()) {
+        boolean otpRequired = loginOtpService.isEnabled()
+                && (Roles.isSystemAdmin(employee.getRole()) || employee.isTwoFactorEnabled());
+
+        if (otpRequired) {
             return ResponseEntity.ok(loginOtpService.start(employee));
         }
         return ResponseEntity.ok(authService.issueLogin(employee));

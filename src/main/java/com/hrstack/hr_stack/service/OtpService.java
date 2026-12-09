@@ -97,6 +97,9 @@ public class OtpService {
                 secureRandom.nextInt(1_000_000)
         );
 
+        Employee admin = employeeRepository.findById(adminId)
+                .orElseThrow(() -> new BadRequestException("Admin not found"));
+
         // Current Unix timestamp in milliseconds
         long createdOn =
                 System.currentTimeMillis();
@@ -106,6 +109,8 @@ public class OtpService {
                 createdOn + (5 * 60 * 1000);
 
         Otp otp = new Otp();
+
+        otp.setOrganizationId(admin.getOrganizationId());
 
         // Store hashed OTP in database
         otp.setOtp(

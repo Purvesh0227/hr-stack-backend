@@ -13,6 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import com.hrstack.hr_stack.security.Roles;
 import java.io.IOException;
 import java.util.List;
 
@@ -65,6 +66,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
             String role = employee.getRole();
+
+            request.setAttribute(OrgStatusFilter.ORG_ID_ATTRIBUTE, employee.getOrganizationId());
 
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(

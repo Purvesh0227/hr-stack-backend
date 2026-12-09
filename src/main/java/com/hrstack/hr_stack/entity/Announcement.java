@@ -36,6 +36,12 @@ public class Announcement {
     @Column(name = "updated_on")
     private Long updatedOn;
 
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+
     @OneToMany(
             mappedBy = "announcement",
             cascade = CascadeType.ALL,
