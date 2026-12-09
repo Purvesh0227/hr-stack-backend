@@ -132,6 +132,8 @@ public class AnnouncementService {
         );
         announcement.setCreatedOn(System.currentTimeMillis());
 
+        announcement.setOrganizationId(admin.getOrganizationId());
+
         List<AttachmentInput> newFiles = safeList(request.newAttachments());
         checkFileCount(0, newFiles.size());
         attachFiles(announcement, newFiles);

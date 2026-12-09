@@ -94,6 +94,8 @@ public class SupportTicketService {
         ticket.setStatus("OPEN");
         ticket.setCreatedOn(System.currentTimeMillis());
 
+        ticket.setOrganizationId(employee.getOrganizationId());
+
         SupportTicketStatusHistory history = new SupportTicketStatusHistory();
         history.setTicket(ticket);
         history.setStatus("OPEN");

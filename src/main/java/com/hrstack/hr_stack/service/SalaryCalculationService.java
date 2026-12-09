@@ -164,6 +164,7 @@ public class SalaryCalculationService {
                                         "Employee not found: " + empId
                                 )
                         );
+        salarySlip.setOrganizationId(employee.getOrganizationId());
 
         Map<String,Object> pdfData = new HashMap<>();
 

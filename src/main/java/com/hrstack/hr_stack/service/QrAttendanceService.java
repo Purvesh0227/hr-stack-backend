@@ -95,6 +95,8 @@ public class QrAttendanceService {
         session.setExpiresOn(now + SESSION_TTL_MS);
         session.setStatus(QrAttendanceSession.STATUS_ACTIVE);
 
+        session.setOrganizationId(admin.getOrganizationId());
+
         QrAttendanceSession saved = sessionRepository.save(session);
 
         return new QrSessionResponse(
@@ -209,6 +211,8 @@ public class QrAttendanceService {
         attendance.setMethod("QR");
         attendance.setSessionId(session.getUuid());
         attendance.setAttendanceDate(today);
+
+        attendance.setOrganizationId(employee.getOrganizationId());
 
         try {
             attendanceRepository.saveAndFlush(attendance);

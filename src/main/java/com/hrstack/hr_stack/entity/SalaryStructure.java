@@ -3,6 +3,7 @@ package com.hrstack.hr_stack.entity;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 @Entity
 @Table(
@@ -31,6 +32,12 @@ public class SalaryStructure {
 
     @Column(name = "pf_applicable", nullable = false)
     private Boolean pfApplicable = false;
+
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
 
     public SalaryStructure() {
     }

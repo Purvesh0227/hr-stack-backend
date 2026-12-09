@@ -7,6 +7,7 @@ import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.EmployeeDocumentRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -19,9 +20,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Year;
@@ -30,7 +32,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,6 +44,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("EmployeeService CRUD")
@@ -50,7 +52,10 @@ class EmployeeServiceCrudTest {
 
     private static final UUID EMP_ID =
             UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID ORG_ID =
+            UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final String EMAIL = "user@example.com";
+    private static final String ADMIN_EMAIL = "admin@example.com";
 
     @Mock private EmployeeRepository employeeRepository;
     @Mock private EmployeeDocumentRepository employeeDocumentRepository;
@@ -66,6 +71,33 @@ class EmployeeServiceCrudTest {
     void wireBuckets() {
         ReflectionTestUtils.setField(service, "tempBucket", "temp-bucket");
         ReflectionTestUtils.setField(service, "permanentBucket", "permanent-bucket");
+    }
+
+    // Service reads the logged-in user from the security context,
+    // so every test runs as a logged-in ADMIN.
+    @BeforeEach
+    void loginAsAdmin() {
+        Employee admin = new Employee();
+        admin.setEmail(ADMIN_EMAIL);
+        admin.setRole("ADMIN");
+        admin.setOrganizationId(ORG_ID);
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        ADMIN_EMAIL, null,
+                        List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+
+        // Service looks up the caller's company by email. Stub both lookup styles
+        // so the test does not depend on which one the service uses.
+        lenient().when(employeeRepository.findByEmail(ADMIN_EMAIL))
+                .thenReturn(Optional.of(admin));
+        lenient().when(employeeRepository.findByEmailIgnoreCase(ADMIN_EMAIL))
+                .thenReturn(Optional.of(admin));
+    }
+
+    @AfterEach
+    void clearLogin() {
+        SecurityContextHolder.clearContext();
     }
 
     // ---------- helpers ----------
@@ -233,14 +265,15 @@ class EmployeeServiceCrudTest {
         @DisplayName("getAllEmployees clamps page size to 50 and negative page to 0")
         void clampsPage() {
             when(employeeRepository.searchByRole(
-                    anyString(), anyString(), anyLong(), anyLong(), anyString(), any(Pageable.class)))
+                    any(UUID.class), anyString(), anyString(), anyLong(), anyLong(),
+                    anyString(), any(Pageable.class)))
                     .thenReturn(emptyPage());
 
             service.getAllEmployees("", "", null, null, -3, 999);
 
             ArgumentCaptor<Pageable> pageCaptor = ArgumentCaptor.forClass(Pageable.class);
             verify(employeeRepository).searchByRole(
-                    eq("EMPLOYEE"), eq(""), eq(0L), eq(Long.MAX_VALUE),
+                    any(UUID.class), eq("EMPLOYEE"), eq(""), eq(0L), eq(Long.MAX_VALUE),
                     anyString(), pageCaptor.capture());
             assertEquals(0, pageCaptor.getValue().getPageNumber());
             assertEquals(50, pageCaptor.getValue().getPageSize());
@@ -250,7 +283,8 @@ class EmployeeServiceCrudTest {
         @DisplayName("getAllEmployees truncates search > 50 chars")
         void truncatesSearch() {
             when(employeeRepository.searchByRole(
-                    anyString(), anyString(), anyLong(), anyLong(), anyString(), any(Pageable.class)))
+                    any(UUID.class), anyString(), anyString(), anyLong(), anyLong(),
+                    anyString(), any(Pageable.class)))
                     .thenReturn(emptyPage());
 
             String longSearch = "a".repeat(80);
@@ -258,7 +292,7 @@ class EmployeeServiceCrudTest {
 
             ArgumentCaptor<String> patternCaptor = ArgumentCaptor.forClass(String.class);
             verify(employeeRepository).searchByRole(
-                    eq("EMPLOYEE"), eq(""), eq(0L), eq(Long.MAX_VALUE),
+                    any(UUID.class), eq("EMPLOYEE"), eq(""), eq(0L), eq(Long.MAX_VALUE),
                     patternCaptor.capture(), any(Pageable.class));
             assertEquals("%" + "a".repeat(50) + "%", patternCaptor.getValue());
         }
@@ -267,13 +301,14 @@ class EmployeeServiceCrudTest {
         @DisplayName("getAllAdmins uses ADMIN role and skips status filter")
         void adminsUsesAdminRole() {
             when(employeeRepository.searchByRole(
-                    anyString(), anyString(), anyLong(), anyLong(), anyString(), any(Pageable.class)))
+                    any(UUID.class), anyString(), anyString(), anyLong(), anyLong(),
+                    anyString(), any(Pageable.class)))
                     .thenReturn(emptyPage());
 
             service.getAllAdmins("", null, null, 0, 10);
 
             verify(employeeRepository).searchByRole(
-                    eq("ADMIN"), eq(""), eq(0L), eq(Long.MAX_VALUE),
+                    any(UUID.class), eq("ADMIN"), eq(""), eq(0L), eq(Long.MAX_VALUE),
                     eq("%%"), any(Pageable.class));
         }
 
@@ -281,13 +316,14 @@ class EmployeeServiceCrudTest {
         @DisplayName("status filter is uppercased and whitelisted")
         void statusFilterUppercased() {
             when(employeeRepository.searchByRole(
-                    anyString(), anyString(), anyLong(), anyLong(), anyString(), any(Pageable.class)))
+                    any(UUID.class), anyString(), anyString(), anyLong(), anyLong(),
+                    anyString(), any(Pageable.class)))
                     .thenReturn(emptyPage());
 
             service.getAllEmployees("", "active", null, null, 0, 10);
 
             verify(employeeRepository).searchByRole(
-                    eq("EMPLOYEE"), eq("ACTIVE"), eq(0L), eq(Long.MAX_VALUE),
+                    any(UUID.class), eq("EMPLOYEE"), eq("ACTIVE"), eq(0L), eq(Long.MAX_VALUE),
                     anyString(), any(Pageable.class));
         }
     }

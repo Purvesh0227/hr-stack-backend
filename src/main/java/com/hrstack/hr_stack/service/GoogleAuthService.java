@@ -4,6 +4,7 @@ import com.hrstack.hr_stack.dto.LoginResponse;
 import com.hrstack.hr_stack.entity.Employee;
 import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
+import com.hrstack.hr_stack.security.Roles;          // <-- NEW import (with the other imports, at the top)
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
@@ -33,6 +34,7 @@ public class GoogleAuthService {
                 employeeRepository.findByGoogleSub(google.sub());
 
         if (linked.isPresent()) {
+            rejectSystemAdmin(linked.get());              // <-- NEW (call 1)
             return authService.issueLogin(linked.get());
         }
 
@@ -42,6 +44,8 @@ public class GoogleAuthService {
                 .orElseThrow(() -> new BadRequestException(
                         "No HR-Stack account found for this Google email. "
                                 + "Please register first."));
+
+        rejectSystemAdmin(employee);                      // <-- NEW (call 2)
 
         // Account already linked to a different Google account
         if (employee.getGoogleSub() != null
@@ -65,5 +69,13 @@ public class GoogleAuthService {
 
         // 4. Real login (no OTP: Google already verified this person)
         return authService.issueLogin(employee);
+    }
+
+    // NEW method (anywhere inside the class, here at the bottom)
+    private void rejectSystemAdmin(Employee employee) {
+        if (Roles.isSystemAdmin(employee.getRole())) {
+            throw new BadRequestException(
+                    "System admin cannot use Google sign-in. Use email and password.");
+        }
     }
 }

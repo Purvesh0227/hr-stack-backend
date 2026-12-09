@@ -34,6 +34,12 @@ public class Otp {
     @Column(nullable = false)
     private String department;
 
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+
     public Otp() {
     }
 

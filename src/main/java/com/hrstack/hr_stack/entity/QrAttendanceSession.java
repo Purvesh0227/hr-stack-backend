@@ -40,6 +40,12 @@ public class QrAttendanceSession {
     @Column(name = "emailed_on")
     private Long emailedOn;
 
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+
     public QrAttendanceSession() {
     }
 

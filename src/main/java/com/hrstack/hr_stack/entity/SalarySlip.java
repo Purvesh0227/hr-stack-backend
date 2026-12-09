@@ -2,6 +2,7 @@ package com.hrstack.hr_stack.entity;
 
 
 import jakarta.persistence.*;
+import java.util.UUID;
 
 import java.math.BigDecimal;
 
@@ -51,6 +52,12 @@ public class SalarySlip {
 
     @Column(name = "generated_at",nullable = false)
     private Long generatedAt;
+
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
 
     @Transient
     private String pdfUrl;

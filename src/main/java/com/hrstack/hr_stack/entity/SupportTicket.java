@@ -54,6 +54,12 @@ public class SupportTicket {
     public List<SupportTicketStatusHistory> getStatusHistory() { return statusHistory; }
     public void setStatusHistory(List<SupportTicketStatusHistory> statusHistory) { this.statusHistory = statusHistory; }
 
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
+
     public SupportTicket() {
     }
 

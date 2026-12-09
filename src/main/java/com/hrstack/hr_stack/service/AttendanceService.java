@@ -107,6 +107,8 @@ public class AttendanceService {
         attendance.setMarkedOn(currentTime);
         attendance.setStatus("PRESENT");
 
+        attendance.setOrganizationId(employee.getOrganizationId());
+
         return attendanceRepository.save(
                 attendance
         );
