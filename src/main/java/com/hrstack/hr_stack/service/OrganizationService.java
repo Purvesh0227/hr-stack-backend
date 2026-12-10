@@ -185,7 +185,8 @@ public class OrganizationService {
             for (int i = 0; i < CODE_LENGTH; i++) {
                 code.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
             }
-            if (!organizationRepository.existsByOrgCode(code.toString())) {
+            if (!organizationRepository.existsByOrgCode(code.toString())
+                    && !employeeRepository.existsByEmpIdStartingWith(code + "_")) {
                 return code.toString();
             }
         }

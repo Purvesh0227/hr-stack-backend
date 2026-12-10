@@ -87,5 +87,10 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
             "group by e.organizationId")
     List<Object[]> countAdminsByOrganizationIds(@Param("orgIds") Collection<UUID> orgIds);
 
+    // ----company detail ----
+    long countByOrganizationIdAndRoleIgnoreCase(UUID organizationId, String role);
 
+    List<Employee> findByOrganizationIdAndRoleIgnoreCase(UUID organizationId, String role);
+
+    boolean existsByEmpIdStartingWith(String prefix);
 }
