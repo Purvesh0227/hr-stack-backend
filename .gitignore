@@ -71,3 +71,6 @@ application-local.yaml
 *.temp
 *.swp
 *.swo
+
+
+src/main/resources/static/
