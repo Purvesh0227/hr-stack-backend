@@ -2,7 +2,7 @@ package com.hrstack.hr_stack.service;
 
 import com.hrstack.hr_stack.dto.EmployeeProfileResponse;
 import com.hrstack.hr_stack.dto.PageResponse;
-import com.hrstack.hr_stack.dto.RegisterEmployeeRequest;
+//import com.hrstack.hr_stack.dto.RegisterEmployeeRequest;
 import com.hrstack.hr_stack.entity.Employee;
 import com.hrstack.hr_stack.entity.EmployeeDocument;
 import com.hrstack.hr_stack.enums.EmployeeStatus;
@@ -64,76 +64,76 @@ public class EmployeeService {
     // REGISTER EMPLOYEE
     // =========================================================
 
-    public Employee registerEmployee(RegisterEmployeeRequest request) {
-        if (employeeRepository.existsByEmailIgnoreCase(request.getEmail())) {
-            throw new BadRequestException(
-                    "Email already exists. Please use another email."
-            );
-        }
-
-        // Email must be verified
-        emailVerificationService.assertVerified(request.getEmail());
-
-
-        Employee employee = new Employee();
-        employee.setFirstName(request.getFirstName());
-        employee.setLastName(request.getLastName());
-        employee.setEmail(request.getEmail());
-        employee.setMobile(request.getMobile());
-        employee.setEmpId(generateEmpId());
-        employee.setRole("EMPLOYEE");
-        employee.setPassword(encoder.encode(request.getPassword()));
-        employee.setTwoFactorEnabled(request.isTwoFactorEnabled());
-
-        if (request.getProfilePhoto() != null
-                && !request.getProfilePhoto().isEmpty()) {
-            MultipartFile profilePhoto = request.getProfilePhoto();
-            validateProfilePhoto(profilePhoto);
-
-            try {
-                String objectKey =
-                        "employee-profile/"
-                                + employee.getEmpId()
-                                + "/profile-picture"
-                                + getExtension(profilePhoto.getOriginalFilename());
-
-                minioStorageService.upload(
-                        permanentBucket,
-                        objectKey,
-                        profilePhoto.getBytes(),
-                        profilePhoto.getContentType()
-                );
-
-                employee.setProfilePhotoObjectKey(objectKey);
-            } catch (Exception e) {
-                throw new RuntimeException(
-                        "Failed to upload profile photo",
-                        e
-                );
-            }
-        }
-
-        long currentTime = System.currentTimeMillis();
-        employee.setCreatedOn(currentTime);
-        employee.setUpdatedOn(currentTime);
-
-        Employee savedEmployee = employeeRepository.save(employee);
-
-        emailVerificationService.consume(request.getEmail());
-
-        List<Employee> admins =
-                employeeRepository.findByRoleIgnoreCase("ADMIN");
-
-        for (Employee admin : admins) {
-            inAppNotificationService.createNotification(
-                    admin.getId(),
-                    "NEW_EMPLOYEE_REGISTERED",
-                    "A new employee has registered. Action required."
-            );
-        }
-
-        return savedEmployee;
-    }
+//    public Employee registerEmployee(RegisterEmployeeRequest request) {
+//        if (employeeRepository.existsByEmailIgnoreCase(request.getEmail())) {
+//            throw new BadRequestException(
+//                    "Email already exists. Please use another email."
+//            );
+//        }
+//
+//        // Email must be verified
+//        emailVerificationService.assertVerified(request.getEmail());
+//
+//
+//        Employee employee = new Employee();
+//        employee.setFirstName(request.getFirstName());
+//        employee.setLastName(request.getLastName());
+//        employee.setEmail(request.getEmail());
+//        employee.setMobile(request.getMobile());
+//        employee.setEmpId(generateEmpId());
+//        employee.setRole("EMPLOYEE");
+//        employee.setPassword(encoder.encode(request.getPassword()));
+//        employee.setTwoFactorEnabled(request.isTwoFactorEnabled());
+//
+//        if (request.getProfilePhoto() != null
+//                && !request.getProfilePhoto().isEmpty()) {
+//            MultipartFile profilePhoto = request.getProfilePhoto();
+//            validateProfilePhoto(profilePhoto);
+//
+//            try {
+//                String objectKey =
+//                        "employee-profile/"
+//                                + employee.getEmpId()
+//                                + "/profile-picture"
+//                                + getExtension(profilePhoto.getOriginalFilename());
+//
+//                minioStorageService.upload(
+//                        permanentBucket,
+//                        objectKey,
+//                        profilePhoto.getBytes(),
+//                        profilePhoto.getContentType()
+//                );
+//
+//                employee.setProfilePhotoObjectKey(objectKey);
+//            } catch (Exception e) {
+//                throw new RuntimeException(
+//                        "Failed to upload profile photo",
+//                        e
+//                );
+//            }
+//        }
+//
+//        long currentTime = System.currentTimeMillis();
+//        employee.setCreatedOn(currentTime);
+//        employee.setUpdatedOn(currentTime);
+//
+//        Employee savedEmployee = employeeRepository.save(employee);
+//
+//        emailVerificationService.consume(request.getEmail());
+//
+//        List<Employee> admins =
+//                employeeRepository.findByRoleIgnoreCase("ADMIN");
+//
+//        for (Employee admin : admins) {
+//            inAppNotificationService.createNotification(
+//                    admin.getId(),
+//                    "NEW_EMPLOYEE_REGISTERED",
+//                    "A new employee has registered. Action required."
+//            );
+//        }
+//
+//        return savedEmployee;
+//    }
 
 
     // =========================================================
@@ -181,35 +181,7 @@ public class EmployeeService {
     }
 
 
-    // =========================================================
-    // CREATE ADMIN
-    // =========================================================
 
-    public Employee createAdmin(Employee employee) {
-
-        if (employeeRepository.existsByEmailIgnoreCase(
-                employee.getEmail())) {
-
-            throw new BadRequestException(
-                    "Email already exists. Please use another email."
-            );
-        }
-
-        employee.setEmpId(generateEmpId());
-
-        employee.setPassword(
-                encoder.encode(employee.getPassword())
-        );
-
-        employee.setRole("ADMIN");
-
-
-        long currentTime = System.currentTimeMillis();
-        employee.setCreatedOn(currentTime);
-        employee.setUpdatedOn(currentTime);
-
-        return employeeRepository.save(employee);
-    }
 
 
     // =========================================================
@@ -767,55 +739,55 @@ public class EmployeeService {
 //    register employee using google sign up
 
 
-    public Employee registerGoogleEmployee(String email,
-                                           String googleSub,
-                                           String firstName,
-                                           String lastName,
-                                           String mobile,
-                                           String password,
-                                           boolean twoFactorEnabled) {
-
-        if (employeeRepository.existsByEmailIgnoreCase(email)
-                || employeeRepository.findByGoogleSub(googleSub).isPresent()) {
-            throw new BadRequestException(
-                    "Account already exists. Please sign in.");
-        }
-
-        if (employeeRepository.existsByMobile(mobile)) {
-            throw new BadRequestException(
-                    "Mobile number already exists. Please use another number.");
-        }
-
-        long now = System.currentTimeMillis();
-
-        Employee employee = new Employee();
-        employee.setFirstName(firstName);
-        employee.setLastName(lastName);
-        employee.setEmail(email);
-        employee.setMobile(mobile);
-        employee.setEmpId(generateEmpId());
-        employee.setRole("EMPLOYEE");
-        employee.setPassword(encoder.encode(password));
-        employee.setTwoFactorEnabled(twoFactorEnabled);
-        employee.setGoogleSub(googleSub);
-        employee.setGoogleLinkedOn(now);
-        employee.setCreatedOn(now);
-        employee.setUpdatedOn(now);
-
-        Employee saved = employeeRepository.save(employee);
-
-        // same admin alert as normal registration
-        List<Employee> admins = employeeRepository.findByRoleIgnoreCase("ADMIN");
-        for (Employee admin : admins) {
-            inAppNotificationService.createNotification(
-                    admin.getId(),
-                    "NEW_EMPLOYEE_REGISTERED",
-                    "A new employee has registered. Action required."
-            );
-        }
-
-        return saved;
-    }
+//    public Employee registerGoogleEmployee(String email,
+//                                           String googleSub,
+//                                           String firstName,
+//                                           String lastName,
+//                                           String mobile,
+//                                           String password,
+//                                           boolean twoFactorEnabled) {
+//
+//        if (employeeRepository.existsByEmailIgnoreCase(email)
+//                || employeeRepository.findByGoogleSub(googleSub).isPresent()) {
+//            throw new BadRequestException(
+//                    "Account already exists. Please sign in.");
+//        }
+//
+//        if (employeeRepository.existsByMobile(mobile)) {
+//            throw new BadRequestException(
+//                    "Mobile number already exists. Please use another number.");
+//        }
+//
+//        long now = System.currentTimeMillis();
+//
+//        Employee employee = new Employee();
+//        employee.setFirstName(firstName);
+//        employee.setLastName(lastName);
+//        employee.setEmail(email);
+//        employee.setMobile(mobile);
+//        employee.setEmpId(generateEmpId());
+//        employee.setRole("EMPLOYEE");
+//        employee.setPassword(encoder.encode(password));
+//        employee.setTwoFactorEnabled(twoFactorEnabled);
+//        employee.setGoogleSub(googleSub);
+//        employee.setGoogleLinkedOn(now);
+//        employee.setCreatedOn(now);
+//        employee.setUpdatedOn(now);
+//
+//        Employee saved = employeeRepository.save(employee);
+//
+//        // same admin alert as normal registration
+//        List<Employee> admins = employeeRepository.findByRoleIgnoreCase("ADMIN");
+//        for (Employee admin : admins) {
+//            inAppNotificationService.createNotification(
+//                    admin.getId(),
+//                    "NEW_EMPLOYEE_REGISTERED",
+//                    "A new employee has registered. Action required."
+//            );
+//        }
+//
+//        return saved;
+//    }
 
 
     public boolean getTwoFactorPreference(String email) {

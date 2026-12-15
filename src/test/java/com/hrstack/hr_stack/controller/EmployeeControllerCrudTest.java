@@ -2,7 +2,6 @@ package com.hrstack.hr_stack.controller;
 
 import com.hrstack.hr_stack.dto.PageResponse;
 import com.hrstack.hr_stack.entity.Employee;
-import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.security.EmployeeSecurity;
 import com.hrstack.hr_stack.security.LoginRateLimiter;
 import com.hrstack.hr_stack.service.AuthService;
@@ -14,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -30,7 +28,6 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -64,169 +61,67 @@ class EmployeeControllerCrudTest {
         return e;
     }
 
-    // ============================================================
-    // POST /employee/register   (multipart/form-data)
-    // ============================================================
-    @Nested
-    @DisplayName("POST /employee/register (multipart)")
-    class Register {
-
-        @Test
-        @DisplayName("missing firstName -> 400 with field error")
-        void missingFirstName() throws Exception {
-            mockMvc.perform(multipart("/employee/register")
-                            .param("lastName", "Test")
-                            .param("email", "user@example.com")
-                            .param("mobile", "9999999999")
-                            .param("password", "Test@1234"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.firstName").value("First name is required"));
-
-            verifyNoInteractions(employeeService);
-        }
-
-        @Test
-        @DisplayName("bad email format -> 400")
-        void badEmail() throws Exception {
-            mockMvc.perform(multipart("/employee/register")
-                            .param("firstName", "testing")
-                            .param("lastName", "Test")
-                            .param("email", "not-an-email")
-                            .param("mobile", "9999999999")
-                            .param("password", "Test@1234"))
-                    .andExpect(status().isBadRequest());
-
-            verifyNoInteractions(employeeService);
-        }
-
-        @Test
-        @DisplayName("weak password -> 400")
-        void weakPassword() throws Exception {
-            mockMvc.perform(multipart("/employee/register")
-                            .param("firstName", "testing")
-                            .param("lastName", "Test")
-                            .param("email", "user@example.com")
-                            .param("mobile", "9999999999")
-                            .param("password", "short"))
-                    .andExpect(status().isBadRequest());
-
-            verifyNoInteractions(employeeService);
-        }
-
-        @Test
-        @DisplayName("bad mobile -> 400")
-        void badMobile() throws Exception {
-            mockMvc.perform(multipart("/employee/register")
-                            .param("firstName", "testing")
-                            .param("lastName", "Test")
-                            .param("email", "user@example.com")
-                            .param("mobile", "123")
-                            .param("password", "Test@1234"))
-                    .andExpect(status().isBadRequest());
-
-            verifyNoInteractions(employeeService);
-        }
-
-        @Test
-        @DisplayName("service throws BadRequest -> controller wraps into {error: ...}")
-        void duplicateFromService() throws Exception {
-            when(employeeService.registerEmployee(any()))
-                    .thenThrow(new BadRequestException(
-                            "Email already exists. Please use another email."));
-
-            mockMvc.perform(multipart("/employee/register")
-                            .param("firstName", "testing")
-                            .param("lastName", "Test")
-                            .param("email", "user@example.com")
-                            .param("mobile", "9999999999")
-                            .param("password", "Test@1234"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.error").value(
-                            "Email already exists. Please use another email."));
-        }
-
-        @Test
-        @DisplayName("happy path -> 200 with employee body")
-        void success() throws Exception {
-            when(employeeService.registerEmployee(any())).thenReturn(employee());
-
-            MockMultipartFile profilePhoto = new MockMultipartFile(
-                    "profilePhoto", "photo.png", "image/png", new byte[]{1, 2, 3});
-
-            mockMvc.perform(multipart("/employee/register")
-                            .file(profilePhoto)
-                            .param("firstName", "testing")
-                            .param("lastName", "Test")
-                            .param("email", "user@example.com")
-                            .param("mobile", "9999999999")
-                            .param("password", "Test@1234"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.email").value("user@example.com"))
-                    .andExpect(jsonPath("$.role").value("EMPLOYEE"));
-        }
-    }
-
-    // ============================================================
-    // POST /employee/createAdmin   (admin-only, JSON)
-    // ============================================================
-    @Nested
-    @DisplayName("POST /employee/createAdmin (admin only)")
-    class CreateAdmin {
-
-        @Test
-        @DisplayName("no auth -> 401 (security runs before validation)")
-        void unauthenticated() throws Exception {
-            mockMvc.perform(post("/employee/createAdmin")
-                            .contentType(APPLICATION_JSON)
-                            .content("""
-                                    {"firstName":"Admin","lastName":"One","email":"admin@example.com","mobile":"9999999999","password":"Test@1234"}
-                                    """))
-                    .andExpect(status().isUnauthorized());
-        }
-
-        @Test
-        @DisplayName("employee -> 403")
-        void employeeForbidden() throws Exception {
-            mockMvc.perform(post("/employee/createAdmin")
-                            .contentType(APPLICATION_JSON)
-                            .content("""
-                                    {"firstName":"Admin","lastName":"One","email":"admin@example.com","mobile":"9999999999","password":"Test@1234"}
-                                    """)
-                            .with(user("emp@example.com").roles("EMPLOYEE")))
-                    .andExpect(status().isForbidden());
-        }
-
-        @Test
-        @DisplayName("admin + weak password -> 400")
-        void adminWeakPassword() throws Exception {
-            mockMvc.perform(post("/employee/createAdmin")
-                            .contentType(APPLICATION_JSON)
-                            .content("""
-                                    {"firstName":"Admin","lastName":"One","email":"admin@example.com","mobile":"9999999999","password":"short"}
-                                    """)
-                            .with(user("admin@example.com").roles("ADMIN")))
-                    .andExpect(status().isBadRequest());
-
-            verifyNoInteractions(employeeService);
-        }
-
-        @Test
-        @DisplayName("admin + valid payload -> 200")
-        void adminSuccess() throws Exception {
-            Employee admin = employee();
-            admin.setRole("ADMIN");
-            when(employeeService.createAdmin(any())).thenReturn(admin);
-
-            mockMvc.perform(post("/employee/createAdmin")
-                            .contentType(APPLICATION_JSON)
-                            .content("""
-                                    {"firstName":"Admin","lastName":"One","email":"admin@example.com","mobile":"9999999999","password":"Test@1234"}
-                                    """)
-                            .with(user("admin@example.com").roles("ADMIN")))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.role").value("ADMIN"));
-        }
-    }
+//    // ============================================================
+//    // POST /employee/createAdmin   (admin-only, JSON)
+//    // ============================================================
+//    @Nested
+//    @DisplayName("POST /employee/createAdmin (admin only)")
+//    class CreateAdmin {
+//
+//        @Test
+//        @DisplayName("no auth -> 401 (security runs before validation)")
+//        void unauthenticated() throws Exception {
+//            mockMvc.perform(post("/employee/createAdmin")
+//                            .contentType(APPLICATION_JSON)
+//                            .content("""
+//                                    {"firstName":"Admin","lastName":"One","email":"admin@example.com","mobile":"9999999999","password":"Test@1234"}
+//                                    """))
+//                    .andExpect(status().isUnauthorized());
+//        }
+//
+//        @Test
+//        @DisplayName("employee -> 403")
+//        void employeeForbidden() throws Exception {
+//            mockMvc.perform(post("/employee/createAdmin")
+//                            .contentType(APPLICATION_JSON)
+//                            .content("""
+//                                    {"firstName":"Admin","lastName":"One","email":"admin@example.com","mobile":"9999999999","password":"Test@1234"}
+//                                    """)
+//                            .with(user("emp@example.com").roles("EMPLOYEE")))
+//                    .andExpect(status().isForbidden());
+//        }
+//
+//        @Test
+//        @DisplayName("admin + weak password -> 400")
+//        void adminWeakPassword() throws Exception {
+//            mockMvc.perform(post("/employee/createAdmin")
+//                            .contentType(APPLICATION_JSON)
+//                            .content("""
+//                                    {"firstName":"Admin","lastName":"One","email":"admin@example.com","mobile":"9999999999","password":"short"}
+//                                    """)
+//                            .with(user("admin@example.com").roles("ADMIN")))
+//                    .andExpect(status().isBadRequest());
+//
+//            verifyNoInteractions(employeeService);
+//        }
+//
+//        @Test
+//        @DisplayName("admin + valid payload -> 200")
+//        void adminSuccess() throws Exception {
+//            Employee admin = employee();
+//            admin.setRole("ADMIN");
+//            when(employeeService.createAdmin(any())).thenReturn(admin);
+//
+//            mockMvc.perform(post("/employee/createAdmin")
+//                            .contentType(APPLICATION_JSON)
+//                            .content("""
+//                                    {"firstName":"Admin","lastName":"One","email":"admin@example.com","mobile":"9999999999","password":"Test@1234"}
+//                                    """)
+//                            .with(user("admin@example.com").roles("ADMIN")))
+//                    .andExpect(status().isOk())
+//                    .andExpect(jsonPath("$.role").value("ADMIN"));
+//        }
+//    }
 
     // ============================================================
     // GET /employee/allEmployees   (admin-only)

@@ -1,7 +1,6 @@
 package com.hrstack.hr_stack.service;
 
 import com.hrstack.hr_stack.dto.PageResponse;
-import com.hrstack.hr_stack.dto.RegisterEmployeeRequest;
 import com.hrstack.hr_stack.entity.Employee;
 import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.exception.ResourceNotFoundException;
@@ -40,11 +39,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("EmployeeService CRUD")
@@ -112,17 +111,6 @@ class EmployeeServiceCrudTest {
         return e;
     }
 
-    private static RegisterEmployeeRequest registerRequest() {
-        RegisterEmployeeRequest r = new RegisterEmployeeRequest();
-        r.setFirstName("testing");
-        r.setLastName("Test");
-        r.setEmail(EMAIL);
-        r.setMobile("9999999999");
-        r.setPassword("Test@1234");
-        r.setTwoFactorEnabled(false);
-        return r;
-    }
-
     private static void assertBadRequest(String expectedMessage, Executable call) {
         BadRequestException ex = assertThrows(BadRequestException.class, call);
         assertEquals(expectedMessage, ex.getMessage());
@@ -132,109 +120,49 @@ class EmployeeServiceCrudTest {
         return new PageImpl<>(List.of());
     }
 
-    // ============================================================
-    // registerEmployee
-    // ============================================================
-    @Nested
-    @DisplayName("registerEmployee")
-    class RegisterEmployee {
-
-        @Test
-        @DisplayName("duplicate email -> BadRequest, no save, no verification check")
-        void duplicateEmail() {
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(true);
-
-            assertBadRequest("Email already exists. Please use another email.",
-                    () -> service.registerEmployee(registerRequest()));
-
-            verifyNoInteractions(emailVerificationService);
-            verify(employeeRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("email not verified -> assertVerified throws, no save")
-        void notVerified() {
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
-            org.mockito.Mockito.doThrow(
-                            new BadRequestException("Please verify your email before registering."))
-                    .when(emailVerificationService).assertVerified(EMAIL);
-
-            assertBadRequest("Please verify your email before registering.",
-                    () -> service.registerEmployee(registerRequest()));
-
-            verify(employeeRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("success -> hashes password, forces EMPLOYEE role, generates empId, notifies admins")
-        void success() {
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
-            when(employeeRepository.findAll()).thenReturn(List.of());
-            when(employeeRepository.save(any(Employee.class)))
-                    .thenAnswer(inv -> inv.getArgument(0));
-            when(employeeRepository.findByRoleIgnoreCase("ADMIN"))
-                    .thenReturn(List.of(employee("ADMIN", "ACTIVE")));
-
-            Employee saved = service.registerEmployee(registerRequest());
-
-            assertEquals("EMPLOYEE", saved.getRole());
-            assertTrue(saved.getPassword().startsWith("$2"));
-            assertNotEquals("Test@1234", saved.getPassword());   // hashed
-            assertNotNull(saved.getEmpId());
-            assertTrue(saved.getEmpId().startsWith("HRStack_" + Year.now().getValue() + "_IT_"));
-            assertNotNull(saved.getCreatedOn());
-            assertNotNull(saved.getUpdatedOn());
-
-            verify(emailVerificationService).assertVerified(EMAIL);
-            verify(emailVerificationService).consume(EMAIL);
-            verify(inAppNotificationService).createNotification(
-                    any(), eq("NEW_EMPLOYEE_REGISTERED"), anyString());
-        }
-    }
-
-    // ============================================================
-    // createAdmin
-    // ============================================================
-    @Nested
-    @DisplayName("createAdmin")
-    class CreateAdmin {
-
-        @Test
-        @DisplayName("duplicate email -> BadRequest")
-        void duplicateEmail() {
-            Employee admin = new Employee();
-            admin.setEmail(EMAIL);
-            admin.setPassword("Test@1234");
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(true);
-
-            assertBadRequest("Email already exists. Please use another email.",
-                    () -> service.createAdmin(admin));
-
-            verify(employeeRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("success -> forces ADMIN role, hashes password, generates empId")
-        void success() {
-            Employee newAdmin = new Employee();
-            newAdmin.setFirstName("Admin");
-            newAdmin.setLastName("One");
-            newAdmin.setEmail(EMAIL);
-            newAdmin.setMobile("9999999999");
-            newAdmin.setPassword("Test@1234");
-            newAdmin.setRole("EMPLOYEE");   // client tried to spoof role
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
-            when(employeeRepository.findAll()).thenReturn(List.of());
-            when(employeeRepository.save(any(Employee.class)))
-                    .thenAnswer(inv -> inv.getArgument(0));
-
-            Employee saved = service.createAdmin(newAdmin);
-
-            assertEquals("ADMIN", saved.getRole());   // forced
-            assertTrue(saved.getPassword().startsWith("$2"));
-            assertNotNull(saved.getEmpId());
-        }
-    }
+//    // ============================================================
+//    // createAdmin
+//    // ============================================================
+//    @Nested
+//    @DisplayName("createAdmin")
+//    class CreateAdmin {
+//
+//        @Test
+//        @DisplayName("duplicate email -> BadRequest")
+//        void duplicateEmail() {
+//            Employee admin = new Employee();
+//            admin.setEmail(EMAIL);
+//            admin.setPassword("Test@1234");
+//            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(true);
+//
+//            assertBadRequest("Email already exists. Please use another email.",
+//                    () -> service.createAdmin(admin));
+//
+//            verify(employeeRepository, never()).save(any());
+//        }
+//
+//        @Test
+//        @DisplayName("success -> forces ADMIN role, hashes password, generates empId")
+//        void success() {
+//            Employee newAdmin = new Employee();
+//            newAdmin.setFirstName("Admin");
+//            newAdmin.setLastName("One");
+//            newAdmin.setEmail(EMAIL);
+//            newAdmin.setMobile("9999999999");
+//            newAdmin.setPassword("Test@1234");
+//            newAdmin.setRole("EMPLOYEE");   // client tried to spoof role
+//            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
+//            when(employeeRepository.findAll()).thenReturn(List.of());
+//            when(employeeRepository.save(any(Employee.class)))
+//                    .thenAnswer(inv -> inv.getArgument(0));
+//
+//            Employee saved = service.createAdmin(newAdmin);
+//
+//            assertEquals("ADMIN", saved.getRole());   // forced
+//            assertTrue(saved.getPassword().startsWith("$2"));
+//            assertNotNull(saved.getEmpId());
+//        }
+//    }
 
     // ============================================================
     // getAllEmployees / getAllAdmins

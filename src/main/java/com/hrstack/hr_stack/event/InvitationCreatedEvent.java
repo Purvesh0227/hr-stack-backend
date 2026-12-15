@@ -7,6 +7,7 @@ public record InvitationCreatedEvent(
         String organizationName,
         String email,
         String firstName,
+        String role,
         String rawToken,
         long expiresOn) {
 
