@@ -10,6 +10,8 @@ import com.hrstack.hr_stack.repository.AttendanceRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.SalarySlipRepository;
 import com.hrstack.hr_stack.repository.SalaryStructureRepository;
+import com.hrstack.hr_stack.security.CurrentUserOrg;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -44,12 +47,13 @@ import static org.mockito.Mockito.when;
 @DisplayName("SalaryCalculationService.generateSalary")
 class SalaryCalculationServiceTest {
 
-    // Fixed past month, so tests never depend on today's date.
     private static final String EMP_ID = "EMP001";
     private static final int MONTH = 1;
-    private static final int YEAR = 2025;                 // January 2025 = 23 working days
+    private static final int YEAR = 2025;
     private static final UUID EMPLOYEE_UUID =
             UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID ORG_ID =
+            UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static final byte[] PDF_BYTES = {1, 2, 3};
 
     @Mock private SalarySlipRepository salarySlipRepository;
@@ -60,9 +64,16 @@ class SalaryCalculationServiceTest {
     @Mock private SalaryFileStorageService salaryFileStorageService;
     @Mock private TempFileStorageService tempFileStorageService;
     @Mock private InAppNotificationService inAppNotificationService;
+    @Mock private CurrentUserOrg currentUserOrg;
 
     @InjectMocks
     private SalaryCalculationService service;
+
+    @BeforeEach
+    void wireOrg() {
+        // Every test path now calls currentUserOrg.requireOrgId() — stub once.
+        lenient().when(currentUserOrg.requireOrgId()).thenReturn(ORG_ID);
+    }
 
     // ---------- helpers ----------
 
@@ -78,6 +89,7 @@ class SalaryCalculationServiceTest {
         s.setHra(new BigDecimal("12000"));
         s.setAllowances(new BigDecimal("3000"));
         s.setPfApplicable(pfApplicable);
+        s.setOrganizationId(ORG_ID);
         return s;
     }
 
@@ -87,10 +99,11 @@ class SalaryCalculationServiceTest {
         e.setEmpId(EMP_ID);
         e.setFirstName("testing");
         e.setLastName("Test");
+        e.setOrganizationId(ORG_ID);
         return e;
     }
 
-    /** 20 PRESENT days in January 2025 (so 23 working - 20 present = 3 absent). */
+    /** 20 PRESENT days in January 2025. */
     private static List<Attendance> twentyPresentDaysInJanuary() {
         List<Attendance> list = new ArrayList<>();
         for (int day = 1; day <= 20; day++) {
@@ -102,11 +115,10 @@ class SalaryCalculationServiceTest {
         return list;
     }
 
-    /** Sets up a complete valid scenario. Every stub here is used by generateSalary. */
     private void arrangeValidScenario(boolean pfApplicable) {
         when(salarySlipRepository.findByEmpIdAndMonthAndYear(EMP_ID, MONTH, YEAR))
                 .thenReturn(Optional.empty());
-        when(salaryStructureRepository.findByEmpId(EMP_ID))
+        when(salaryStructureRepository.findByEmpIdAndOrganizationId(EMP_ID, ORG_ID))
                 .thenReturn(Optional.of(structure(pfApplicable)));
         when(attendanceRepository.findByEmpId(EMP_ID))
                 .thenReturn(twentyPresentDaysInJanuary());
@@ -125,6 +137,9 @@ class SalaryCalculationServiceTest {
     @ParameterizedTest(name = "month {0} is rejected")
     @ValueSource(ints = {0, 13, -1})
     void generateSalary_whenMonthIsInvalid_throwsBadRequest(int month) {
+        // Employee + structure needed first so we get past org check
+        when(employeeRepository.findByEmpId(EMP_ID)).thenReturn(Optional.of(employee()));
+
         BadRequestException ex = assertThrows(BadRequestException.class,
                 () -> service.generateSalary(EMP_ID, month, YEAR));
 
@@ -134,26 +149,27 @@ class SalaryCalculationServiceTest {
 
     @Test
     void generateSalary_whenMonthIsCurrentMonth_throwsBadRequest() {
-        YearMonth current = YearMonth.now(ZoneOffset.UTC);
+        when(employeeRepository.findByEmpId(EMP_ID)).thenReturn(Optional.of(employee()));
 
+        YearMonth current = YearMonth.now(ZoneOffset.UTC);
         assertThrows(BadRequestException.class,
                 () -> service.generateSalary(EMP_ID, current.getMonthValue(), current.getYear()));
-
         verify(salarySlipRepository, never()).save(any());
     }
 
     @Test
     void generateSalary_whenMonthIsInFuture_throwsBadRequest() {
-        YearMonth next = YearMonth.now(ZoneOffset.UTC).plusMonths(1);
+        when(employeeRepository.findByEmpId(EMP_ID)).thenReturn(Optional.of(employee()));
 
+        YearMonth next = YearMonth.now(ZoneOffset.UTC).plusMonths(1);
         assertThrows(BadRequestException.class,
                 () -> service.generateSalary(EMP_ID, next.getMonthValue(), next.getYear()));
-
         verify(salarySlipRepository, never()).save(any());
     }
 
     @Test
     void generateSalary_whenSlipAlreadyExists_throwsBadRequestAndDoesNotSave() {
+        when(employeeRepository.findByEmpId(EMP_ID)).thenReturn(Optional.of(employee()));
         when(salarySlipRepository.findByEmpIdAndMonthAndYear(EMP_ID, MONTH, YEAR))
                 .thenReturn(Optional.of(new SalarySlip()));
 
@@ -166,9 +182,10 @@ class SalaryCalculationServiceTest {
 
     @Test
     void generateSalary_whenSalaryStructureMissing_throwsNotFound() {
+        when(employeeRepository.findByEmpId(EMP_ID)).thenReturn(Optional.of(employee()));
         when(salarySlipRepository.findByEmpIdAndMonthAndYear(EMP_ID, MONTH, YEAR))
                 .thenReturn(Optional.empty());
-        when(salaryStructureRepository.findByEmpId(EMP_ID))
+        when(salaryStructureRepository.findByEmpIdAndOrganizationId(EMP_ID, ORG_ID))
                 .thenReturn(Optional.empty());
 
         ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
@@ -179,14 +196,7 @@ class SalaryCalculationServiceTest {
 
     @Test
     void generateSalary_whenEmployeeMissing_throwsNotFoundAndGeneratesNoPdf() {
-        when(salarySlipRepository.findByEmpIdAndMonthAndYear(EMP_ID, MONTH, YEAR))
-                .thenReturn(Optional.empty());
-        when(salaryStructureRepository.findByEmpId(EMP_ID))
-                .thenReturn(Optional.of(structure(true)));
-        when(attendanceRepository.findByEmpId(EMP_ID))
-                .thenReturn(List.of());
-        when(employeeRepository.findByEmpId(EMP_ID))
-                .thenReturn(Optional.empty());
+        when(employeeRepository.findByEmpId(EMP_ID)).thenReturn(Optional.empty());
 
         ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
                 () -> service.generateSalary(EMP_ID, MONTH, YEAR));
@@ -208,10 +218,11 @@ class SalaryCalculationServiceTest {
         assertEquals(20, result.getPresentDays());
         assertEquals(3, result.getAbsentDays());
         assertMoney("45000.00", result.getGrossSalary());
-        assertMoney("9469.56", result.getDeduction());     // 5869.56 absent + 3600.00 PF
+        assertMoney("9469.56", result.getDeduction());
         assertMoney("35530.44", result.getNetSalary());
         assertEquals("temp/salary-slips/EMP001.pdf", result.getPdfObjectKey());
         assertNotNull(result.getGeneratedAt());
+        assertEquals(ORG_ID, result.getOrganizationId());
 
         verify(inAppNotificationService).createNotification(
                 EMPLOYEE_UUID,
@@ -225,20 +236,19 @@ class SalaryCalculationServiceTest {
 
         SalarySlip result = service.generateSalary(EMP_ID, MONTH, YEAR);
 
-        assertMoney("5869.56", result.getDeduction());     // absent deduction only
+        assertMoney("5869.56", result.getDeduction());
         assertMoney("39130.44", result.getNetSalary());
     }
 
     @Test
     void generateSalary_whenAbsentAllMonth_netSalaryIsNotNegative() {
+        when(employeeRepository.findByEmpId(EMP_ID)).thenReturn(Optional.of(employee()));
         when(salarySlipRepository.findByEmpIdAndMonthAndYear(EMP_ID, MONTH, YEAR))
                 .thenReturn(Optional.empty());
-        when(salaryStructureRepository.findByEmpId(EMP_ID))
+        when(salaryStructureRepository.findByEmpIdAndOrganizationId(EMP_ID, ORG_ID))
                 .thenReturn(Optional.of(structure(true)));
         when(attendanceRepository.findByEmpId(EMP_ID))
-                .thenReturn(List.of());                      // no attendance at all
-        when(employeeRepository.findByEmpId(EMP_ID))
-                .thenReturn(Optional.of(employee()));
+                .thenReturn(List.of());
         when(pdfGenerationService.generatePdf(eq("salary-slip"), anyMap()))
                 .thenReturn(PDF_BYTES);
         when(tempFileStorageService.uploadSalarySlipToTemp(EMP_ID, MONTH, YEAR, PDF_BYTES))
@@ -249,7 +259,7 @@ class SalaryCalculationServiceTest {
         SalarySlip result = service.generateSalary(EMP_ID, MONTH, YEAR);
 
         assertEquals(23, result.getAbsentDays());
-        assertMoney("45000.00", result.getDeduction());      // capped at gross
-        assertMoney("0.00", result.getNetSalary());          // not negative
+        assertMoney("45000.00", result.getDeduction());
+        assertMoney("0.00", result.getNetSalary());
     }
 }

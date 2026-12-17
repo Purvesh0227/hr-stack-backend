@@ -14,12 +14,12 @@ import com.hrstack.hr_stack.repository.OtpRepository;
 import com.hrstack.hr_stack.util.SearchUtils;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.UUID;
 
 @Service
 public class AttendanceService {
@@ -32,89 +32,70 @@ public class AttendanceService {
     private final OtpRepository otpRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public AttendanceService(AttendanceRepository attendanceRepository, EmployeeRepository employeeRepository, OtpRepository otpRepository, PasswordEncoder passwordEncoder) {
+    public AttendanceService(AttendanceRepository attendanceRepository,
+                             EmployeeRepository employeeRepository,
+                             OtpRepository otpRepository,
+                             PasswordEncoder passwordEncoder) {
         this.attendanceRepository = attendanceRepository;
         this.employeeRepository = employeeRepository;
         this.otpRepository = otpRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
+    /**
+     * Mark attendance with an OTP.
+     * TASK 080: the OTP lookup is org-scoped — an employee of company B cannot use
+     * company A's OTP, because we only look at OTPs created for the caller's org.
+     */
+    public Attendance markAttendance(String email, String enteredOtp) {
 
-    // Mark attendance
-    public Attendance markAttendance(
-            String email,
-            String enteredOtp) {
+        Employee employee = employeeRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
 
-        Employee employee =
-                employeeRepository
-                        .findByEmail(email)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "Employee not found"
-                                )
-                        );
+        UUID orgId = employee.getOrganizationId();
+        if (orgId == null) {
+            throw new BadRequestException("No organization linked to this account");
+        }
 
-        // Get latest OTP
-        Otp otp =
-                otpRepository
-                        .findTopByOrderByCreatedOnDesc()
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "OTP not found"
-                                )
-                        );
+        // entered value doesn't match the latest OTP for this org → invalid.
+        // Latest OTP for this org (org-scoped)
+        Otp otp = otpRepository
+                .findTopByOrganizationIdOrderByCreatedOnDesc(orgId)
+                .orElseThrow(() -> new BadRequestException("Invalid OTP"));
 
-        // Check OTP value
         if (!passwordEncoder.matches(enteredOtp, otp.getOtp())) {
             throw new BadRequestException("Invalid OTP");
         }
 
-        // Current Unix timestamp
-        long currentTime =
-                System.currentTimeMillis();
+        long currentTime = System.currentTimeMillis();
 
-        // Check expiry
         if (currentTime > otp.getExpiredOn()) {
-
-            throw new BadRequestException(
-                    "OTP is expired"
-            );
+            throw new BadRequestException("OTP is expired");
         }
-        // attendance is already marked today ?
-        LocalDate today = LocalDate.now();
 
-        long startOfDay = today.atStartOfDay(ZoneId.systemDefault())
-                .toInstant()
-                .toEpochMilli();
-        long endOfDay = today.plusDays(1)
-                .atStartOfDay(ZoneId.systemDefault())
-                .toInstant()
-                .toEpochMilli();
-        if(attendanceRepository.existsByEmpIdAndMarkedOnBetween(
-                employee.getEmpId(),
-                startOfDay,
-                endOfDay)){
+        LocalDate today = LocalDate.now();
+        long startOfDay = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        long endOfDay = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+
+        if (attendanceRepository.existsByEmpIdAndMarkedOnBetween(
+                employee.getEmpId(), startOfDay, endOfDay)) {
             throw new BadRequestException("Attendance already marked for today");
         }
 
-        // Create attendance
         Attendance attendance = new Attendance();
-
-        attendance.setEmpId(
-                employee.getEmpId()
-        );
-
+        attendance.setEmpId(employee.getEmpId());
         attendance.setMarkedOn(currentTime);
         attendance.setStatus("PRESENT");
+        attendance.setOrganizationId(orgId);
+        attendance.setAttendanceDate(today);
 
-        attendance.setOrganizationId(employee.getOrganizationId());
-
-        return attendanceRepository.save(
-                attendance
-        );
+        return attendanceRepository.save(attendance);
     }
 
-// View attendance (server-side search by ID or name + date range + pagination)
+    /**
+     * View attendance.
+     * TASK 080: scope=ALL is restricted to the caller's org.
+     */
     public PageResponse<AttendanceResponse> viewAttendance(
             String email,
             String scope,
@@ -124,13 +105,9 @@ public class AttendanceService {
             int page,
             int size) {
 
-        Employee employee =
-                employeeRepository
-                        .findByEmail(email)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException("Employee not found"));
+        Employee employee = employeeRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
 
-        // Optional date range. Missing values mean "no limit".
         long safeFrom = from == null ? 0L : Math.max(from, 0L);
         long safeTo = to == null ? Long.MAX_VALUE : to;
 
@@ -138,35 +115,34 @@ public class AttendanceService {
             throw new BadRequestException("'from' must not be after 'to'");
         }
 
-        // Sorting is inside the repository query, so no Sort here
         Pageable pageable = PageRequest.of(
                 Math.max(page, 0),
                 Math.min(Math.max(size, 1), MAX_PAGE_SIZE)
         );
 
-        // MY attendance: identity comes from the JWT, search is ignored
         if ("MY".equalsIgnoreCase(scope)) {
             return PageResponse.from(
                     attendanceRepository.findMine(
                             employee.getEmpId(), safeFrom, safeTo, pageable));
         }
 
-        // ALL attendance - ADMIN only
         if ("ALL".equalsIgnoreCase(scope)) {
-
             if (!"ADMIN".equalsIgnoreCase(employee.getRole())) {
                 throw new AccessDeniedException("Access denied. You are not Admin");
             }
+            UUID orgId = employee.getOrganizationId();
+            if (orgId == null) {
+                throw new BadRequestException("No organization linked to this account");
+            }
 
             String term = search == null ? "" : search.trim();
-
             if (term.length() > MAX_SEARCH_LENGTH) {
                 term = term.substring(0, MAX_SEARCH_LENGTH);
             }
 
             return PageResponse.from(
-                    attendanceRepository.searchAll(
-                            safeFrom, safeTo,
+                    attendanceRepository.searchAllForOrg(
+                            orgId, safeFrom, safeTo,
                             SearchUtils.toLikePattern(term),
                             pageable));
         }

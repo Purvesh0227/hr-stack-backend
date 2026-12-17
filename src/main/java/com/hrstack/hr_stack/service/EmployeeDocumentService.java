@@ -140,8 +140,10 @@ public class EmployeeDocumentService {
         EmployeeDocument savedDocuments =
                 employeeDocumentRepository.save(documents);
 
-        List<Employee> admins =
-                employeeRepository.findByRoleIgnoreCase("ADMIN");
+        //notify only the admins of the uploading employee's org
+        List<Employee> admins = employeeRepository
+                .findByOrganizationIdAndRoleIgnoreCase(
+                        employee.getOrganizationId(), "ADMIN");
 
         for (Employee admin : admins) {
             inAppNotificationService.createNotification(

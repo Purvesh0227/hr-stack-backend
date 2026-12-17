@@ -9,6 +9,7 @@ import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.SupportTicketRepository;
+import com.hrstack.hr_stack.security.CurrentUserOrg;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -27,6 +28,7 @@ public class SupportTicketService {
     private final EmailService emailService;
     private final InAppNotificationService inAppNotificationService;
     private final MinioStorageService storage;
+    private final CurrentUserOrg currentUserOrg;
 
     @Value("${app.support.email}")
     private String supportEmail;
@@ -54,12 +56,14 @@ public class SupportTicketService {
             EmployeeRepository employeeRepository,
             EmailService emailService,
             InAppNotificationService inAppNotificationService,
-            MinioStorageService storage) {
+            MinioStorageService storage,
+            CurrentUserOrg currentUserOrg) {
         this.ticketRepository = ticketRepository;
         this.employeeRepository = employeeRepository;
         this.emailService = emailService;
         this.inAppNotificationService = inAppNotificationService;
         this.storage = storage;
+        this.currentUserOrg = currentUserOrg;
     }
 
     public UploadUrlResponse generateUploadUrl(String fileName, String contentType) {
@@ -93,7 +97,6 @@ public class SupportTicketService {
         ticket.setPriority(request.priority());
         ticket.setStatus("OPEN");
         ticket.setCreatedOn(System.currentTimeMillis());
-
         ticket.setOrganizationId(employee.getOrganizationId());
 
         SupportTicketStatusHistory history = new SupportTicketStatusHistory();
@@ -109,29 +112,24 @@ public class SupportTicketService {
                         "Maximum " + MAX_FILES + " attachments allowed. If you need to send more files, please email support@hrstack.com."
                 );
             }
-
             for (AttachmentInput file : files) {
                 if (file.size() <= 0 || file.size() > MAX_FILE_BYTES) {
                     throw new BadRequestException(
                             "File is too large. Each file must be under 5 MB. For larger files, please email support@hrstack.com."
                     );
                 }
-
                 if (file.contentType() == null || !ALLOWED_TYPES.contains(file.contentType().toLowerCase())) {
                     throw new BadRequestException(
                             "Invalid file format. Only PDF, DOCX, PNG, JPG, or MP4 are allowed. If you need to send other formats, please email support@hrstack.com."
                     );
                 }
-
                 String key = file.objectKey();
                 if (key == null || !key.startsWith(KEY_PREFIX) || key.contains("..")) {
                     throw new BadRequestException("Invalid attachment path.");
                 }
-
                 if (!storage.exists(tempBucket, key)) {
                     throw new BadRequestException("File not uploaded: " + file.fileName());
                 }
-
                 storage.move(tempBucket, key, permanentBucket, key);
 
                 SupportTicketAttachment attachment = new SupportTicketAttachment();
@@ -151,14 +149,12 @@ public class SupportTicketService {
     private void sendSupportEmail(SupportTicket ticket) {
         try {
             String htmlBody = emailService.loadTemplate("templates/email/support-ticket.html");
-
             String priorityColor = switch (ticket.getPriority()) {
                 case "URGENT" -> "#dc2626";
                 case "HIGH" -> "#ea580c";
                 case "MEDIUM" -> "#ca8a04";
                 default -> "#16a34a";
             };
-
             htmlBody = htmlBody
                     .replace("{{employeeName}}", ticket.getEmployeeName())
                     .replace("{{employeeEmail}}", ticket.getEmployeeEmail())
@@ -171,23 +167,29 @@ public class SupportTicketService {
             emailService.sendHtmlEmail(
                     supportEmail,
                     "New Support Ticket: " + ticket.getSubject(),
-                    htmlBody
-            );
+                    htmlBody);
         } catch (Exception e) {
             System.err.println("Failed to send support ticket email: " + e.getMessage());
         }
     }
 
+    /**
+     * Admin ticket list.
+     * TASK 080: scoped to the admin's org.
+     */
     public Page<TicketResponse> getTickets(String status, int page, int size) {
+        UUID orgId = currentUserOrg.requireOrgId();
         Pageable pageable = PageRequest.of(page, size);
+
         Page<SupportTicket> tickets;
-
         if (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)) {
-            tickets = ticketRepository.findAllByOrderByCreatedOnDesc(pageable);
+            tickets = ticketRepository
+                    .findByOrganizationIdOrderByCreatedOnDesc(orgId, pageable);
         } else {
-            tickets = ticketRepository.findByStatusOrderByCreatedOnDesc(status.toUpperCase(), pageable);
+            tickets = ticketRepository
+                    .findByOrganizationIdAndStatusOrderByCreatedOnDesc(
+                            orgId, status.toUpperCase(), pageable);
         }
-
         return tickets.map(this::mapToResponse);
     }
 
@@ -196,14 +198,21 @@ public class SupportTicketService {
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
 
         Pageable pageable = PageRequest.of(page, size);
-        Page<SupportTicket> tickets = ticketRepository.findByEmployeeIdOrderByCreatedOnDesc(employee.getId(), pageable);
-
+        Page<SupportTicket> tickets = ticketRepository
+                .findByEmployeeIdOrderByCreatedOnDesc(employee.getId(), pageable);
         return tickets.map(this::mapToResponse);
     }
 
+    /**
+     * Update ticket status.
+     * TASK 080: only tickets in the caller's org can be updated.
+     */
     @Transactional
     public void updateTicketStatus(UUID ticketId, String newStatus) {
-        SupportTicket ticket = ticketRepository.findById(ticketId)
+        UUID orgId = currentUserOrg.requireOrgId();
+
+        SupportTicket ticket = ticketRepository
+                .findByIdAndOrganizationId(ticketId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket not found"));
 
         ticket.setStatus(newStatus.toUpperCase());
@@ -219,8 +228,7 @@ public class SupportTicketService {
             inAppNotificationService.createNotification(
                     ticket.getEmployeeId(),
                     "SUPPORT_TICKET",
-                    "Your support ticket '" + ticket.getSubject() + "' has been marked as RESOLVED."
-            );
+                    "Your support ticket '" + ticket.getSubject() + "' has been marked as RESOLVED.");
         } else {
             ticket.setResolvedOn(null);
         }
@@ -250,12 +258,18 @@ public class SupportTicketService {
                 t.getCreatedOn(),
                 t.getResolvedOn(),
                 attachments,
-                history
-        );
+                history);
     }
 
+    /**
+     * Signed URL to view an attachment.
+     * TASK 080: only accessible if the ticket is in the caller's org.
+     */
     public String getAttachmentViewUrl(UUID ticketId, UUID attachmentId) {
-        SupportTicket ticket = ticketRepository.findById(ticketId)
+        UUID orgId = currentUserOrg.requireOrgId();
+
+        SupportTicket ticket = ticketRepository
+                .findByIdAndOrganizationId(ticketId, orgId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket not found"));
 
         SupportTicketAttachment attachment = ticket.getAttachments().stream()

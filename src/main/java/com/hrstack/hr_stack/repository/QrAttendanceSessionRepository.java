@@ -14,16 +14,26 @@ public interface QrAttendanceSessionRepository
 
     Optional<QrAttendanceSession> findByTokenHash(String tokenHash);
 
-    // One active QR per department: creating a new one kills the old one
+    // TASK 080: org-scoped token lookup — an employee of company B
+    // must not be able to redeem company A's QR token.
+    Optional<QrAttendanceSession> findByTokenHashAndOrganizationId(
+            String tokenHash, UUID organizationId);
+
+    // TASK 080: org-scoped session-by-id lookup (status / revoke endpoints)
+    Optional<QrAttendanceSession> findByUuidAndOrganizationId(
+            UUID uuid, UUID organizationId);
+
+    // One active QR per department per company: creating a new one kills the old one
     @Modifying(clearAutomatically = true)
     @Query("""
             UPDATE QrAttendanceSession s
                SET s.status = 'REVOKED'
              WHERE s.department = :department
+               AND s.organizationId = :orgId
                AND s.status = 'ACTIVE'
             """)
-    int revokeActiveByDepartment(@Param("department") String department);
-
+    int revokeActiveByDepartment(@Param("department") String department,
+                                 @Param("orgId") UUID orgId);
 
     @Modifying(clearAutomatically = true)
     @Query("""

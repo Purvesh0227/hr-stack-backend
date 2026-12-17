@@ -40,100 +40,59 @@ public class OtpService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    public OtpResponse createOtp(
-            UUID adminId,
-            Long requestedDate,
-            String department) {
+    public OtpResponse createOtp(UUID adminId, Long requestedDate, String department) {
 
         long otpDate;
-
         if (requestedDate == null) {
-
-            LocalDate today =
-                    LocalDate.now(ZoneOffset.UTC);
-
-            otpDate = today
-                    .atStartOfDay(ZoneOffset.UTC)
-                    .toInstant()
-                    .toEpochMilli();
-
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            otpDate = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
         } else {
-
             otpDate = requestedDate;
         }
-
-        // Backend 5-minute OTP cooldown
-        Optional<Otp> latestOtp =
-                otpRepository.findTopByDateAndDepartmentOrderByCreatedOnDesc(
-                        otpDate,
-                        department
-                );
-
-        if (latestOtp.isPresent()) {
-
-            long elapsedTime =
-                    System.currentTimeMillis()
-                            - latestOtp.get().getCreatedOn();
-
-            long cooldownTime =
-                    5 * 60 * 1000;
-
-            if (elapsedTime < cooldownTime) {
-
-                long remainingSeconds =
-                        (cooldownTime - elapsedTime) / 1000;
-
-                throw new BadRequestException(
-                        "OTP can be generated again after "
-                                + remainingSeconds
-                                + " seconds."
-                );
-            }
-        }
-
-        // Generate 6 digit OTP
-        String otpValue = String.format(
-                "%06d",
-                secureRandom.nextInt(1_000_000)
-        );
 
         Employee admin = employeeRepository.findById(adminId)
                 .orElseThrow(() -> new BadRequestException("Admin not found"));
 
-        // Current Unix timestamp in milliseconds
-        long createdOn =
-                System.currentTimeMillis();
+        UUID orgId = admin.getOrganizationId();
+        if (orgId == null) {
+            throw new BadRequestException("No organization linked to this account");
+        }
 
-        // OTP expires after 5 minutes
-        long expiredOn =
-                createdOn + (5 * 60 * 1000);
+        // TASK 080: cooldown is per org — company A's recent OTP does not block company B
+        Optional<Otp> latestOtp = otpRepository
+                .findTopByDateAndDepartmentAndOrganizationIdOrderByCreatedOnDesc(
+                        otpDate, department, orgId);
+
+        if (latestOtp.isPresent()) {
+            long elapsedTime = System.currentTimeMillis() - latestOtp.get().getCreatedOn();
+            long cooldownTime = 5 * 60 * 1000;
+            if (elapsedTime < cooldownTime) {
+                long remainingSeconds = (cooldownTime - elapsedTime) / 1000;
+                throw new BadRequestException(
+                        "OTP can be generated again after " + remainingSeconds + " seconds.");
+            }
+        }
+
+        String otpValue = String.format("%06d", secureRandom.nextInt(1_000_000));
+        long createdOn = System.currentTimeMillis();
+        long expiredOn = createdOn + (5 * 60 * 1000);
 
         Otp otp = new Otp();
-
-        otp.setOrganizationId(admin.getOrganizationId());
-
-        // Store hashed OTP in database
-        otp.setOtp(
-                passwordEncoder.encode(otpValue)
-        );
-
+        otp.setOrganizationId(orgId);
+        otp.setOtp(passwordEncoder.encode(otpValue));
         otp.setCreatedBy(adminId);
         otp.setCreatedOn(createdOn);
         otp.setExpiredOn(expiredOn);
         otp.setDate(otpDate);
         otp.setDepartment(department);
 
-        // Save OTP
-        Otp savedOtp =
-                otpRepository.save(otp);
+        Otp savedOtp = otpRepository.save(otp);
 
-        // Send original OTP to active employees
-        notificationService.broadcastAttendanceOtp(otpValue);
+        // TASK 080: broadcast email only to this org's active employees
+        notificationService.broadcastAttendanceOtp(otpValue, orgId);
 
+        createAttendanceNotifications(orgId, department);
 
-        createAttendanceNotifications(department);
-
-        // Return OTP metadata to authorized admin frontend
         return new OtpResponse(
                 savedOtp.getCreatedOn(),
                 savedOtp.getExpiredOn(),
@@ -142,30 +101,16 @@ public class OtpService {
         );
     }
 
-    private void createAttendanceNotifications(String department) {
+    private void createAttendanceNotifications(UUID orgId, String department) {
+        // TASK 080: only ACTIVE EMPLOYEEs in the admin's org
+        List<Employee> employees = employeeRepository
+                .findByOrganizationIdAndRoleIgnoreCaseAndStatusIgnoreCase(
+                        orgId, "EMPLOYEE", "ACTIVE");
 
-        List<Employee> employees =
-                employeeRepository.findAll();
-
-        String message =
-                "Attendance OTP has been generated for "
-                        + department
-                        + " department. Please check your email.";
+        String message = "Attendance OTP has been generated for " + department
+                + " department. Please check your email.";
 
         for (Employee employee : employees) {
-
-            if (employee.getStatus() == null ||
-                    !"ACTIVE".equalsIgnoreCase(
-                            employee.getStatus())) {
-                continue;
-            }
-
-            if (employee.getRole() == null ||
-                    !"EMPLOYEE".equalsIgnoreCase(
-                            employee.getRole())) {
-                continue;
-            }
-
             inAppNotificationService.createNotification(
                     employee.getId(),
                     "ATTENDANCE",

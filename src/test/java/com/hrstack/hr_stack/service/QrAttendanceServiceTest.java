@@ -13,6 +13,7 @@ import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.AttendanceRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.QrAttendanceSessionRepository;
+import com.hrstack.hr_stack.security.CurrentUserOrg;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -52,20 +53,24 @@ class QrAttendanceServiceTest {
             UUID.fromString("44444444-4444-4444-4444-444444444444");
     private static final UUID EMPLOYEE_ID =
             UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID ORG_ID =
+            UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
 
     @Mock private QrAttendanceSessionRepository sessionRepository;
     @Mock private AttendanceRepository attendanceRepository;
     @Mock private EmployeeRepository employeeRepository;
+    @Mock private CurrentUserOrg currentUserOrg;
 
     @InjectMocks
     private QrAttendanceService service;
 
     @BeforeEach
-    void fixTimezone() {
-        // QrAttendanceService reads app.attendance.zone via @Value
+    void fixTimezoneAndOrg() {
         ReflectionTestUtils.setField(service, "zone", ZONE);
+        // Every admin-facing method and markAttendance now resolves the org
+        lenient().when(currentUserOrg.requireOrgId()).thenReturn(ORG_ID);
     }
 
     // ---------- helpers ----------
@@ -75,6 +80,7 @@ class QrAttendanceServiceTest {
                 "9000000000", "password", "ADMIN");
         e.setEmpId("HRStack_2025_IT_900");
         e.setStatus("ACTIVE");
+        e.setOrganizationId(ORG_ID);
         return e;
     }
 
@@ -83,10 +89,10 @@ class QrAttendanceServiceTest {
                 "9999999999", "password", "EMPLOYEE");
         e.setEmpId(EMP_ID);
         e.setStatus("ACTIVE");
+        e.setOrganizationId(ORG_ID);
         return e;
     }
 
-    /** Active, unexpired session whose tokenHash = sha256("raw-token"). */
     private static QrAttendanceSession liveSession() {
         long now = System.currentTimeMillis();
         QrAttendanceSession s = new QrAttendanceSession();
@@ -97,6 +103,7 @@ class QrAttendanceServiceTest {
         s.setCreatedOn(now - 60_000);
         s.setExpiresOn(now + 4 * 60_000);
         s.setStatus(QrAttendanceSession.STATUS_ACTIVE);
+        s.setOrganizationId(ORG_ID);
         return s;
     }
 
@@ -132,7 +139,6 @@ class QrAttendanceServiceTest {
     class CreateSession {
 
         @Test
-        @DisplayName("non-admin gets AccessDeniedException")
         void nonAdminDenied() {
             when(employeeRepository.findByEmail(EMP_EMAIL))
                     .thenReturn(Optional.of(activeEmployee()));
@@ -140,12 +146,10 @@ class QrAttendanceServiceTest {
             AccessDeniedException ex = assertThrows(AccessDeniedException.class,
                     () -> service.createSession(EMP_EMAIL, "IT"));
             assertEquals("Access denied. You are not Admin", ex.getMessage());
-
             verifyNoInteractions(sessionRepository);
         }
 
         @Test
-        @DisplayName("blank department is rejected")
         void blankDepartment() {
             when(employeeRepository.findByEmail(ADMIN_EMAIL)).thenReturn(Optional.of(admin()));
 
@@ -155,7 +159,6 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("department longer than 100 chars is rejected")
         void longDepartment() {
             when(employeeRepository.findByEmail(ADMIN_EMAIL)).thenReturn(Optional.of(admin()));
 
@@ -165,10 +168,9 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("success: revokes old active, stores only hash, returns 43-char token, TTL=5min")
         void success() {
             when(employeeRepository.findByEmail(ADMIN_EMAIL)).thenReturn(Optional.of(admin()));
-            when(sessionRepository.revokeActiveByDepartment("IT")).thenReturn(1);
+            when(sessionRepository.revokeActiveByDepartment("IT", ORG_ID)).thenReturn(1);
             when(sessionRepository.save(any(QrAttendanceSession.class)))
                     .thenAnswer(inv -> {
                         QrAttendanceSession s = inv.getArgument(0);
@@ -178,23 +180,22 @@ class QrAttendanceServiceTest {
 
             QrSessionResponse response = service.createSession(ADMIN_EMAIL, "IT");
 
-            // token shape
             assertNotNull(response.token());
-            assertEquals(43, response.token().length());   // 32 bytes -> base64url no pad
+            assertEquals(43, response.token().length());
             assertEquals("IT", response.department());
             assertEquals(SESSION_ID, response.sessionId());
 
-            // persisted session: hash only, 5-minute TTL, ACTIVE
             ArgumentCaptor<QrAttendanceSession> captor =
                     ArgumentCaptor.forClass(QrAttendanceSession.class);
             verify(sessionRepository).save(captor.capture());
             QrAttendanceSession saved = captor.getValue();
             assertEquals(sha256Hex(response.token()), saved.getTokenHash());
-            assertNotEquals(response.token(), saved.getTokenHash());      // never raw
+            assertNotEquals(response.token(), saved.getTokenHash());
             assertEquals(5 * 60_000L, saved.getExpiresOn() - saved.getCreatedOn());
             assertEquals(QrAttendanceSession.STATUS_ACTIVE, saved.getStatus());
             assertEquals(ADMIN_ID, saved.getCreatedBy());
-            verify(sessionRepository).revokeActiveByDepartment("IT");
+            assertEquals(ORG_ID, saved.getOrganizationId());
+            verify(sessionRepository).revokeActiveByDepartment("IT", ORG_ID);
         }
     }
 
@@ -206,30 +207,30 @@ class QrAttendanceServiceTest {
     class GetSessionStatus {
 
         @Test
-        @DisplayName("missing session -> ResourceNotFound")
         void notFound() {
-            when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.empty());
+            when(sessionRepository.findByUuidAndOrganizationId(SESSION_ID, ORG_ID))
+                    .thenReturn(Optional.empty());
             assertThrows(ResourceNotFoundException.class,
                     () -> service.getSessionStatus(SESSION_ID));
         }
 
         @Test
-        @DisplayName("REVOKED wins over EXPIRED/ACTIVE")
         void revoked() {
             QrAttendanceSession s = liveSession();
             s.setStatus(QrAttendanceSession.STATUS_REVOKED);
-            when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(s));
+            when(sessionRepository.findByUuidAndOrganizationId(SESSION_ID, ORG_ID))
+                    .thenReturn(Optional.of(s));
             when(attendanceRepository.countBySessionId(SESSION_ID)).thenReturn(0L);
 
             assertEquals("REVOKED", service.getSessionStatus(SESSION_ID).status());
         }
 
         @Test
-        @DisplayName("past expiry with ACTIVE status is reported EXPIRED")
         void expired() {
             QrAttendanceSession s = liveSession();
             s.setExpiresOn(System.currentTimeMillis() - 1_000);
-            when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(s));
+            when(sessionRepository.findByUuidAndOrganizationId(SESSION_ID, ORG_ID))
+                    .thenReturn(Optional.of(s));
             when(attendanceRepository.countBySessionId(SESSION_ID)).thenReturn(3L);
 
             QrSessionStatusResponse r = service.getSessionStatus(SESSION_ID);
@@ -238,9 +239,9 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("live session reported ACTIVE with scan count")
         void active() {
-            when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(liveSession()));
+            when(sessionRepository.findByUuidAndOrganizationId(SESSION_ID, ORG_ID))
+                    .thenReturn(Optional.of(liveSession()));
             when(attendanceRepository.countBySessionId(SESSION_ID)).thenReturn(7L);
 
             QrSessionStatusResponse r = service.getSessionStatus(SESSION_ID);
@@ -257,10 +258,10 @@ class QrAttendanceServiceTest {
     class RevokeSession {
 
         @Test
-        @DisplayName("sets status to REVOKED and saves")
         void revokes() {
             QrAttendanceSession s = liveSession();
-            when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(s));
+            when(sessionRepository.findByUuidAndOrganizationId(SESSION_ID, ORG_ID))
+                    .thenReturn(Optional.of(s));
             when(sessionRepository.save(s)).thenReturn(s);
 
             service.revokeSession(SESSION_ID);
@@ -270,9 +271,9 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("missing session -> ResourceNotFound")
         void notFound() {
-            when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.empty());
+            when(sessionRepository.findByUuidAndOrganizationId(SESSION_ID, ORG_ID))
+                    .thenReturn(Optional.empty());
             assertThrows(ResourceNotFoundException.class,
                     () -> service.revokeSession(SESSION_ID));
         }
@@ -286,7 +287,6 @@ class QrAttendanceServiceTest {
     class MarkAttendance {
 
         @Test
-        @DisplayName("blank token -> QR_INVALID 400")
         void blankToken() {
             assertQr(HttpStatus.BAD_REQUEST, "QR_INVALID",
                     () -> service.markAttendance(EMP_EMAIL, "  "));
@@ -294,7 +294,6 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("token longer than 100 chars -> QR_INVALID 400")
         void longToken() {
             assertQr(HttpStatus.BAD_REQUEST, "QR_INVALID",
                     () -> service.markAttendance(EMP_EMAIL, "a".repeat(101)));
@@ -302,21 +301,23 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("unknown token hash -> QR_INVALID 400")
         void unknownToken() {
-            when(sessionRepository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+            when(employeeRepository.findByEmail(EMP_EMAIL))
+                    .thenReturn(Optional.of(activeEmployee()));
+            when(sessionRepository.findByTokenHashAndOrganizationId(anyString(), eq(ORG_ID)))
+                    .thenReturn(Optional.empty());
 
             assertQr(HttpStatus.BAD_REQUEST, "QR_INVALID",
                     () -> service.markAttendance(EMP_EMAIL, "unknown-token"));
-            verifyNoInteractions(employeeRepository);
         }
 
         @Test
-        @DisplayName("revoked session -> QR_REVOKED 410")
         void revoked() {
             QrAttendanceSession s = liveSession();
             s.setStatus(QrAttendanceSession.STATUS_REVOKED);
-            when(sessionRepository.findByTokenHash(sha256Hex("raw-token")))
+            when(employeeRepository.findByEmail(EMP_EMAIL))
+                    .thenReturn(Optional.of(activeEmployee()));
+            when(sessionRepository.findByTokenHashAndOrganizationId(sha256Hex("raw-token"), ORG_ID))
                     .thenReturn(Optional.of(s));
 
             assertQr(HttpStatus.GONE, "QR_REVOKED",
@@ -325,11 +326,12 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("expired session -> QR_EXPIRED 410")
         void expired() {
             QrAttendanceSession s = liveSession();
             s.setExpiresOn(System.currentTimeMillis() - 1_000);
-            when(sessionRepository.findByTokenHash(sha256Hex("raw-token")))
+            when(employeeRepository.findByEmail(EMP_EMAIL))
+                    .thenReturn(Optional.of(activeEmployee()));
+            when(sessionRepository.findByTokenHashAndOrganizationId(sha256Hex("raw-token"), ORG_ID))
                     .thenReturn(Optional.of(s));
 
             assertQr(HttpStatus.GONE, "QR_EXPIRED",
@@ -338,10 +340,11 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("inactive account -> NOT_ELIGIBLE 403")
         void inactive() {
             QrAttendanceSession s = liveSession();
-            when(sessionRepository.findByTokenHash(sha256Hex("raw-token")))
+            when(employeeRepository.findByEmail(EMP_EMAIL))
+                    .thenReturn(Optional.of(activeEmployee()));
+            when(sessionRepository.findByTokenHashAndOrganizationId(sha256Hex("raw-token"), ORG_ID))
                     .thenReturn(Optional.of(s));
             Employee emp = activeEmployee();
             emp.setStatus("PENDING");
@@ -352,13 +355,12 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("employee already marked today -> ALREADY_MARKED 409")
         void alreadyMarked() {
             QrAttendanceSession s = liveSession();
-            when(sessionRepository.findByTokenHash(sha256Hex("raw-token")))
-                    .thenReturn(Optional.of(s));
             when(employeeRepository.findByEmail(EMP_EMAIL))
                     .thenReturn(Optional.of(activeEmployee()));
+            when(sessionRepository.findByTokenHashAndOrganizationId(sha256Hex("raw-token"), ORG_ID))
+                    .thenReturn(Optional.of(s));
             when(attendanceRepository.existsByEmpIdAndMarkedOnBetween(
                     eq(EMP_ID), any(), any())).thenReturn(true);
 
@@ -369,13 +371,12 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("DB race (unique index) -> ALREADY_MARKED 409")
         void dbRace() {
             QrAttendanceSession s = liveSession();
-            when(sessionRepository.findByTokenHash(sha256Hex("raw-token")))
-                    .thenReturn(Optional.of(s));
             when(employeeRepository.findByEmail(EMP_EMAIL))
                     .thenReturn(Optional.of(activeEmployee()));
+            when(sessionRepository.findByTokenHashAndOrganizationId(sha256Hex("raw-token"), ORG_ID))
+                    .thenReturn(Optional.of(s));
             when(attendanceRepository.existsByEmpIdAndMarkedOnBetween(
                     eq(EMP_ID), any(), any())).thenReturn(false);
             when(attendanceRepository.saveAndFlush(any(Attendance.class)))
@@ -386,13 +387,12 @@ class QrAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("success: sets method=QR, sessionId, attendanceDate, status PRESENT")
         void success() {
             QrAttendanceSession s = liveSession();
-            when(sessionRepository.findByTokenHash(sha256Hex("raw-token")))
-                    .thenReturn(Optional.of(s));
             when(employeeRepository.findByEmail(EMP_EMAIL))
                     .thenReturn(Optional.of(activeEmployee()));
+            when(sessionRepository.findByTokenHashAndOrganizationId(sha256Hex("raw-token"), ORG_ID))
+                    .thenReturn(Optional.of(s));
             when(attendanceRepository.existsByEmpIdAndMarkedOnBetween(
                     eq(EMP_ID), any(), any())).thenReturn(false);
             when(attendanceRepository.saveAndFlush(any(Attendance.class)))
@@ -411,16 +411,16 @@ class QrAttendanceServiceTest {
             assertEquals("QR", saved.getMethod());
             assertEquals(SESSION_ID, saved.getSessionId());
             assertEquals(LocalDate.now(ZONE), saved.getAttendanceDate());
+            assertEquals(ORG_ID, saved.getOrganizationId());
         }
 
         @Test
-        @DisplayName("day window uses the configured attendance zone")
         void windowUsesConfiguredZone() {
             QrAttendanceSession s = liveSession();
-            when(sessionRepository.findByTokenHash(sha256Hex("raw-token")))
-                    .thenReturn(Optional.of(s));
             when(employeeRepository.findByEmail(EMP_EMAIL))
                     .thenReturn(Optional.of(activeEmployee()));
+            when(sessionRepository.findByTokenHashAndOrganizationId(sha256Hex("raw-token"), ORG_ID))
+                    .thenReturn(Optional.of(s));
             when(attendanceRepository.existsByEmpIdAndMarkedOnBetween(
                     eq(EMP_ID), any(), any())).thenReturn(true);
 

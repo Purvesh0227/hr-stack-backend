@@ -123,6 +123,8 @@ public class SecurityConfig {
                                 "/public/attendance-qr/**"
                         ).permitAll()
 
+                        .requestMatchers("/public/organization/**").permitAll()
+
 
                         // 1. Public: Read only released versions
                         .requestMatchers("/employee/app-releases/public").permitAll()
