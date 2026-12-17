@@ -12,13 +12,15 @@ import com.hrstack.hr_stack.repository.AttendanceRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.SalarySlipRepository;
 import com.hrstack.hr_stack.repository.SalaryStructureRepository;
+import com.hrstack.hr_stack.security.CurrentUserOrg;
 import com.hrstack.hr_stack.util.SalaryCalculationUtil;
 import com.hrstack.hr_stack.util.SearchUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.stereotype.Service;
 import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
@@ -27,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class SalaryCalculationService {
@@ -39,6 +42,7 @@ public class SalaryCalculationService {
     private final EmployeeRepository employeeRepository;
     private final SalaryFileStorageService salaryFileStorageService;
     private final InAppNotificationService inAppNotificationService;
+    private final CurrentUserOrg currentUserOrg;
 
     @Value("${salary-slip.replacement-window-months}")
     private long replacementWindowMonths;
@@ -51,7 +55,8 @@ public class SalaryCalculationService {
             EmployeeRepository employeeRepository,
             SalaryFileStorageService salaryFileStorageService,
             TempFileStorageService tempFileStorageService,
-            InAppNotificationService inAppNotificationService) {
+            InAppNotificationService inAppNotificationService,
+            CurrentUserOrg currentUserOrg) {
         this.salarySlipRepository = salarySlipRepository;
         this.salaryStructureRepository = salaryStructureRepository;
         this.attendanceRepository = attendanceRepository;
@@ -60,91 +65,60 @@ public class SalaryCalculationService {
         this.salaryFileStorageService = salaryFileStorageService;
         this.tempFileStorageService = tempFileStorageService;
         this.inAppNotificationService = inAppNotificationService;
+        this.currentUserOrg = currentUserOrg;
     }
 
-    public SalarySlip generateSalary(String empId,int month,int year) {
+    // =========================================================
+    // Generate salary slip (ADMIN) — org-scoped
+    // =========================================================
+    public SalarySlip generateSalary(String empId, int month, int year) {
+
+        UUID orgId = currentUserOrg.requireOrgId();
+
+        Employee employee = employeeRepository.findByEmpId(empId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Employee not found: " + empId));
+
+        // TASK 080: refuse cross-org
+        if (!orgId.equals(employee.getOrganizationId())) {
+            throw new ResourceNotFoundException("Employee not found: " + empId);
+        }
+
         if (month < 1 || month > 12) {
             throw new BadRequestException("Invalid month");
         }
 
-        YearMonth requestedMonth = YearMonth.of(year,month);
+        YearMonth requestedMonth = YearMonth.of(year, month);
         YearMonth currentMonth = YearMonth.now(ZoneOffset.UTC);
-
         if (!requestedMonth.isBefore(currentMonth)) {
-            throw new BadRequestException(
-                    "Salary can only be generated for a completed month"
-            );
+            throw new BadRequestException("Salary can only be generated for a completed month");
         }
 
-        if (salarySlipRepository.findByEmpIdAndMonthAndYear(empId,month,year).isPresent()) {
+        if (salarySlipRepository.findByEmpIdAndMonthAndYear(empId, month, year).isPresent()) {
             throw new BadRequestException(
-                    "Salary slip already exists for employee "
-                            + empId
-                            + " for "
-                            + month
-                            + "/"
-                            + year
-            );
+                    "Salary slip already exists for employee " + empId + " for " + month + "/" + year);
         }
 
-        SalaryStructure structure =
-                salaryStructureRepository.findByEmpId(empId)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "Salary structure not found for employee: "
-                                                + empId
-                                )
-                        );
+        SalaryStructure structure = salaryStructureRepository
+                .findByEmpIdAndOrganizationId(empId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Salary structure not found for employee: " + empId));
 
-        List<Attendance> attendances =
-                attendanceRepository.findByEmpId(empId);
+        List<Attendance> attendances = attendanceRepository.findByEmpId(empId);
 
-        int workingDays =
-                SalaryCalculationUtil.calculateWorkingDays(requestedMonth);
+        int workingDays = SalaryCalculationUtil.calculateWorkingDays(requestedMonth);
+        int presentDays = SalaryCalculationUtil.calculatePresentDays(attendances, requestedMonth);
+        int absentDays = SalaryCalculationUtil.calculateAbsentDays(workingDays, presentDays);
 
-        int presentDays =
-                SalaryCalculationUtil.calculatePresentDays(
-                        attendances,
-                        requestedMonth
-                );
-
-        int absentDays =
-                SalaryCalculationUtil.calculateAbsentDays(
-                        workingDays,
-                        presentDays
-                );
-
-        BigDecimal grossSalary =
-                SalaryCalculationUtil.calculateGrossSalary(
-                        structure.getBasic(),
-                        structure.getHra(),
-                        structure.getAllowances()
-                );
-
-        BigDecimal absentDeduction =
-                SalaryCalculationUtil.calculateAbsentDeduction(
-                        grossSalary,
-                        workingDays,
-                        absentDays
-                );
-
-        BigDecimal pfDeduction =
-                SalaryCalculationUtil.calculatePf(
-                        structure.getBasic(),
-                        Boolean.TRUE.equals(structure.getPfApplicable())
-                );
-
-        BigDecimal totalDeduction =
-                SalaryCalculationUtil.calculateTotalDeductions(
-                        absentDeduction,
-                        pfDeduction
-                ).min(grossSalary);
-
-        BigDecimal netSalary =
-                SalaryCalculationUtil.calculateNetSalary(
-                        grossSalary,
-                        totalDeduction
-                );
+        BigDecimal grossSalary = SalaryCalculationUtil.calculateGrossSalary(
+                structure.getBasic(), structure.getHra(), structure.getAllowances());
+        BigDecimal absentDeduction = SalaryCalculationUtil.calculateAbsentDeduction(
+                grossSalary, workingDays, absentDays);
+        BigDecimal pfDeduction = SalaryCalculationUtil.calculatePf(
+                structure.getBasic(), Boolean.TRUE.equals(structure.getPfApplicable()));
+        BigDecimal totalDeduction = SalaryCalculationUtil.calculateTotalDeductions(
+                absentDeduction, pfDeduction).min(grossSalary);
+        BigDecimal netSalary = SalaryCalculationUtil.calculateNetSalary(grossSalary, totalDeduction);
 
         SalarySlip salarySlip = new SalarySlip();
         salarySlip.setEmpId(empId);
@@ -156,133 +130,76 @@ public class SalaryCalculationService {
         salarySlip.setGrossSalary(grossSalary);
         salarySlip.setDeduction(totalDeduction);
         salarySlip.setNetSalary(netSalary);
+        salarySlip.setOrganizationId(orgId);
 
-        Employee employee =
-                employeeRepository.findByEmpId(empId)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "Employee not found: " + empId
-                                )
-                        );
-        salarySlip.setOrganizationId(employee.getOrganizationId());
+        Map<String, Object> pdfData = new HashMap<>();
+        pdfData.put("month", requestedMonth.getMonth().toString());
+        pdfData.put("year", year);
+        pdfData.put("employeeName", employee.getFirstName() + " " + employee.getLastName());
+        pdfData.put("empId", employee.getEmpId());
+        pdfData.put("department", "IT");
+        pdfData.put("workingDays", workingDays);
+        pdfData.put("presentDays", presentDays);
+        pdfData.put("absentDays", absentDays);
+        pdfData.put("basic", structure.getBasic());
+        pdfData.put("hra", structure.getHra());
+        pdfData.put("allowances", structure.getAllowances());
+        pdfData.put("grossSalary", grossSalary);
+        pdfData.put("pf", pfDeduction);
+        pdfData.put("otherDeductions", BigDecimal.ZERO);
+        pdfData.put("totalDeductions", totalDeduction);
+        pdfData.put("netSalary", netSalary);
 
-        Map<String,Object> pdfData = new HashMap<>();
-
-        pdfData.put(
-                "month",
-                requestedMonth.getMonth().toString()
-        );
-        pdfData.put("year",year);
-        pdfData.put(
-                "employeeName",
-                employee.getFirstName() + " " + employee.getLastName()
-        );
-        pdfData.put("empId",employee.getEmpId());
-        pdfData.put("department","IT");
-        pdfData.put("workingDays",workingDays);
-        pdfData.put("presentDays",presentDays);
-        pdfData.put("absentDays",absentDays);
-        pdfData.put("basic",structure.getBasic());
-        pdfData.put("hra",structure.getHra());
-        pdfData.put("allowances",structure.getAllowances());
-        pdfData.put("grossSalary",grossSalary);
-        pdfData.put("pf",pfDeduction);
-        pdfData.put("otherDeductions",BigDecimal.ZERO);
-        pdfData.put("totalDeductions",totalDeduction);
-        pdfData.put("netSalary",netSalary);
-
-        byte[] pdf =
-                pdfGenerationService.generatePdf(
-                        "salary-slip",
-                        pdfData
-                );
-
-        String objectKey =
-                tempFileStorageService.uploadSalarySlipToTemp(
-                        empId,
-                        month,
-                        year,
-                        pdf
-                );
+        byte[] pdf = pdfGenerationService.generatePdf("salary-slip", pdfData);
+        String objectKey = tempFileStorageService.uploadSalarySlipToTemp(empId, month, year, pdf);
 
         salarySlip.setPdfObjectKey(objectKey);
         salarySlip.setGeneratedAt(System.currentTimeMillis());
 
-        SalarySlip savedSalarySlip =
-                salarySlipRepository.save(salarySlip);
+        SalarySlip savedSalarySlip = salarySlipRepository.save(salarySlip);
 
-        String monthName =
-                requestedMonth.getMonth()
-                        .getDisplayName(
-                                TextStyle.FULL,
-                                Locale.ENGLISH
-                        );
-
+        String monthName = requestedMonth.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
         inAppNotificationService.createNotification(
                 employee.getId(),
                 "SALARY_SLIP_GENERATED",
-                "Your salary slip for "
-                        + monthName
-                        + " "
-                        + year
-                        + " has been generated."
-        );
+                "Your salary slip for " + monthName + " " + year + " has been generated.");
 
         return savedSalarySlip;
     }
 
-    public SalarySlip getSalarySlip(String empId,int month,int year) {
+    // =========================================================
+    // Get salary slip (called by ADMIN download / url / replace / EMPLOYEE self)
+    // =========================================================
+    public SalarySlip getSalarySlip(String empId, int month, int year) {
+        // Note: the caller's org is *not* enforced here because employees also
+        // call this via the @PreAuthorize isOwnEmpId path. Admin-side callers
+        // (SalaryController.replace / download / url) must enforce org themselves —
+        // see the controller changes below.
         return salarySlipRepository
-                .findByEmpIdAndMonthAndYear(empId,month,year)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Salary slip not found for employee: "
-                                        + empId
-                        )
-                );
+                .findByEmpIdAndMonthAndYear(empId, month, year)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Salary slip not found for employee: " + empId));
     }
 
     public SalarySlip updateSalarySlip(SalarySlip salarySlip) {
         return salarySlipRepository.save(salarySlip);
     }
 
-    public void notifySalarySlipReplaced(
-            SalarySlip salarySlip) {
-
-        Employee employee =
-                employeeRepository.findByEmpId(
-                        salarySlip.getEmpId()
-                ).orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Employee not found: "
-                                        + salarySlip.getEmpId()
-                        )
-                );
-
-        YearMonth salaryMonth =
-                YearMonth.of(
-                        salarySlip.getYear(),
-                        salarySlip.getMonth()
-                );
-
-        String monthName =
-                salaryMonth.getMonth()
-                        .getDisplayName(
-                                TextStyle.FULL,
-                                Locale.ENGLISH
-                        );
-
+    public void notifySalarySlipReplaced(SalarySlip salarySlip) {
+        Employee employee = employeeRepository.findByEmpId(salarySlip.getEmpId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Employee not found: " + salarySlip.getEmpId()));
+        YearMonth salaryMonth = YearMonth.of(salarySlip.getYear(), salarySlip.getMonth());
+        String monthName = salaryMonth.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
         inAppNotificationService.createNotification(
                 employee.getId(),
                 "SALARY_SLIP_REPLACED",
-                "Your salary slip for "
-                        + monthName
-                        + " "
-                        + salarySlip.getYear()
-                        + " has been updated."
-        );
+                "Your salary slip for " + monthName + " " + salarySlip.getYear() + " has been updated.");
     }
 
+    // =========================================================
+    // View salary slips — scope=ALL is org-scoped
+    // =========================================================
     private static final int MAX_PAGE_SIZE = 50;
     private static final int MAX_SEARCH_LENGTH = 50;
 
@@ -295,75 +212,59 @@ public class SalaryCalculationService {
             int page,
             int size) {
 
-        Employee employee =
-                employeeRepository.findByEmail(email)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException("Employee not found"));
+        Employee caller = employeeRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
 
         int safeMonth = month == null ? 0 : month;
         if (safeMonth < 0 || safeMonth > 12) {
             throw new BadRequestException("Month must be between 1 and 12.");
         }
-
         int safeYear = year == null ? 0 : year;
         if (safeYear != 0 && (safeYear < 2000 || safeYear > 2100)) {
             throw new BadRequestException("Year must be between 2000 and 2100.");
         }
 
-        // Sorting is inside the repository query
         Pageable pageable = PageRequest.of(
                 Math.max(page, 0),
-                Math.min(Math.max(size, 1), MAX_PAGE_SIZE)
-        );
+                Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
 
         Page<SalarySlip> result;
 
         if ("MY".equalsIgnoreCase(scope)) {
-            // identity comes from the JWT, search is ignored
             result = salarySlipRepository.findMine(
-                    employee.getEmpId(), safeMonth, safeYear, pageable);
-
+                    caller.getEmpId(), safeMonth, safeYear, pageable);
         } else if ("ALL".equalsIgnoreCase(scope)) {
-
-            if (!"ADMIN".equalsIgnoreCase(employee.getRole())) {
+            if (!"ADMIN".equalsIgnoreCase(caller.getRole())) {
                 throw new AccessDeniedException("Access denied. You are not Admin");
             }
-
+            UUID orgId = caller.getOrganizationId();
+            if (orgId == null) {
+                throw new BadRequestException("No organization linked to this account");
+            }
             String term = search == null ? "" : search.trim();
             if (term.length() > MAX_SEARCH_LENGTH) {
                 term = term.substring(0, MAX_SEARCH_LENGTH);
             }
-
-            result = salarySlipRepository.searchAll(
-                    safeMonth, safeYear,
-                    SearchUtils.toLikePattern(term),
-                    pageable);
-
+            result = salarySlipRepository.searchAllForOrg(
+                    orgId, safeMonth, safeYear,
+                    SearchUtils.toLikePattern(term), pageable);
         } else {
             throw new BadRequestException("Invalid salary slip scope. Use MY or ALL");
         }
 
-        // Signed link + replace flag only for the rows on this page
         result.getContent().forEach(this::enrichSalarySlip);
-
         return PageResponse.from(result);
     }
 
     private void enrichSalarySlip(SalarySlip salarySlip) {
         if (salarySlip.getPdfObjectKey() != null) {
-            String signedUrl =
-                    salaryFileStorageService
-                            .getSalarySlipSignedUrlFromEitherBucket(
-                                    salarySlip.getPdfObjectKey());
+            String signedUrl = salaryFileStorageService
+                    .getSalarySlipSignedUrlFromEitherBucket(salarySlip.getPdfObjectKey());
             salarySlip.setPdfUrl(signedUrl);
         }
-
         if (salarySlip.getGeneratedAt() != null) {
-            long replacementWindow =
-                    replacementWindowMonths * 30L * 24 * 60 * 60 * 1000;
-
+            long replacementWindow = replacementWindowMonths * 30L * 24 * 60 * 60 * 1000;
             long expiryTime = salarySlip.getGeneratedAt() + replacementWindow;
-
             salarySlip.setReplaceAllowed(System.currentTimeMillis() <= expiryTime);
         } else {
             salarySlip.setReplaceAllowed(false);

@@ -2,9 +2,11 @@ package com.hrstack.hr_stack.service;
 
 import com.hrstack.hr_stack.dto.AnalyticsResponse;
 import com.hrstack.hr_stack.entity.Employee;
+import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.repository.AttendanceRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.SupportTicketRepository;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.*;
@@ -27,24 +29,31 @@ public class AnalyticsService {
     }
 
     public AnalyticsResponse getAnalytics() {
-        // --- KPI counts (employees only, excluding admins) ---
-        long totalEmployees = employeeRepository.countByRole("EMPLOYEE");
-        long active = employeeRepository.countByRoleAndStatus("EMPLOYEE", "ACTIVE");
-        long pendingOnboarding = employeeRepository.countByRoleAndStatus("EMPLOYEE", "PENDING");
-        long pendingVerification = employeeRepository.countByRoleAndStatus("EMPLOYEE", "PENDING_VERIFICATION");
+
+        UUID orgId = currentOrgId();
+
+        // --- KPI counts (employees only, excluding admins) — scoped to the caller's org ---
+        long totalEmployees = employeeRepository
+                .countByOrganizationIdAndRoleIgnoreCase(orgId, "EMPLOYEE");
+        long active = employeeRepository
+                .countByOrganizationIdAndRoleIgnoreCaseAndStatusIgnoreCase(orgId, "EMPLOYEE", "ACTIVE");
+        long pendingOnboarding = employeeRepository
+                .countByOrganizationIdAndRoleIgnoreCaseAndStatusIgnoreCase(orgId, "EMPLOYEE", "PENDING");
+        long pendingVerification = employeeRepository
+                .countByOrganizationIdAndRoleIgnoreCaseAndStatusIgnoreCase(orgId, "EMPLOYEE", "PENDING_VERIFICATION");
 
         // --- Attendance today ---
-        long present = presentOn(LocalDate.now());
+        long present = presentOn(orgId, LocalDate.now());
         long absent = Math.max(0, active - present);
 
         // --- Tickets ---
-        long openTickets = ticketRepository.countByStatus("OPEN");
-        long highPriority = ticketRepository.countByStatusAndPriority("OPEN", "HIGH");
+        long openTickets = ticketRepository.countByOrganizationIdAndStatus(orgId, "OPEN");
+        long highPriority = ticketRepository.countByOrganizationIdAndStatusAndPriority(orgId, "OPEN", "HIGH");
 
         // --- Charts ---
-        List<AnalyticsResponse.MonthlyCount> trend = buildOnboardingTrend();
-        List<AnalyticsResponse.DailyAttendance> week = buildWeeklyAttendance(active);
-        List<AnalyticsResponse.RecentOnboarding> recent = buildRecentOnboardings();
+        List<AnalyticsResponse.MonthlyCount> trend = buildOnboardingTrend(orgId);
+        List<AnalyticsResponse.DailyAttendance> week = buildWeeklyAttendance(orgId, active);
+        List<AnalyticsResponse.RecentOnboarding> recent = buildRecentOnboardings(orgId);
         List<AnalyticsResponse.ActionItem> actions =
                 buildActionItems(pendingOnboarding, pendingVerification, openTickets, highPriority);
 
@@ -56,7 +65,19 @@ public class AnalyticsService {
         );
     }
 
-    private List<AnalyticsResponse.MonthlyCount> buildOnboardingTrend() {
+    // ---------------- helpers ----------------
+
+    private UUID currentOrgId() {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        Employee user = employeeRepository.findByEmail(email)
+                .orElseThrow(() -> new BadRequestException("User not found"));
+        if (user.getOrganizationId() == null) {
+            throw new BadRequestException("No organization linked to this account");
+        }
+        return user.getOrganizationId();
+    }
+
+    private List<AnalyticsResponse.MonthlyCount> buildOnboardingTrend(UUID orgId) {
         List<AnalyticsResponse.MonthlyCount> trend = new ArrayList<>();
         YearMonth now = YearMonth.now();
         ZoneId zone = ZoneId.systemDefault();
@@ -64,49 +85,43 @@ public class AnalyticsService {
         for (int i = 5; i >= 0; i--) {
             YearMonth ym = now.minusMonths(i);
             long start = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli();
-            long end = ym.atEndOfMonth().atTime(23, 59, 59, 999_000_000).atZone(zone).toInstant().toEpochMilli();
-            long count = employeeRepository.countByRoleAndCreatedOnBetween("EMPLOYEE", start, end);
+            long end = ym.atEndOfMonth().atTime(23, 59, 59, 999_000_000)
+                    .atZone(zone).toInstant().toEpochMilli();
+            long count = employeeRepository
+                    .countByOrganizationIdAndRoleIgnoreCaseAndCreatedOnBetween(orgId, "EMPLOYEE", start, end);
             String label = ym.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
             trend.add(new AnalyticsResponse.MonthlyCount(label, count));
         }
         return trend;
     }
 
-    private List<AnalyticsResponse.DailyAttendance> buildWeeklyAttendance(long active) {
+    private List<AnalyticsResponse.DailyAttendance> buildWeeklyAttendance(UUID orgId, long active) {
         List<AnalyticsResponse.DailyAttendance> week = new ArrayList<>();
         LocalDate day = LocalDate.now();
 
-        // Keep going back until we find 7 working days
         while (week.size() < 7) {
-            // Skip Saturday and Sunday
-            if (day.getDayOfWeek() != DayOfWeek.SATURDAY && day.getDayOfWeek() != DayOfWeek.SUNDAY) {
-                long present = presentOn(day);
+            if (day.getDayOfWeek() != DayOfWeek.SATURDAY
+                    && day.getDayOfWeek() != DayOfWeek.SUNDAY) {
+                long present = presentOn(orgId, day);
                 long absent = Math.max(0, active - present);
                 String label = day.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
-                week.add(0, new AnalyticsResponse.DailyAttendance(label, present, absent)); // Add to the front
+                week.add(0, new AnalyticsResponse.DailyAttendance(label, present, absent));
             }
-            day = day.minusDays(1); // Move back one day
+            day = day.minusDays(1);
         }
         return week;
     }
 
-//    private long presentOn(LocalDate day) {
-//        ZoneId zone = ZoneId.systemDefault();
-//        long from = day.atStartOfDay(zone).toInstant().toEpochMilli();
-//        long to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
-//        return attendanceRepository.countByStatusAndMarkedOnBetween("PRESENT", from, to);
-//    }
-
-    private long presentOn(LocalDate day) {
+    private long presentOn(UUID orgId, LocalDate day) {
         ZoneId zone = ZoneId.systemDefault();
         long from = day.atStartOfDay(zone).toInstant().toEpochMilli();
         long to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
-        // Use the new query that ignores PENDING employees
-        return attendanceRepository.countActivePresentBetween(from, to);
+        return attendanceRepository.countActivePresentBetweenForOrg(orgId, from, to);
     }
 
-    private List<AnalyticsResponse.RecentOnboarding> buildRecentOnboardings() {
-        List<Employee> recent = employeeRepository.findTop5ByRoleOrderByCreatedOnDesc("EMPLOYEE");
+    private List<AnalyticsResponse.RecentOnboarding> buildRecentOnboardings(UUID orgId) {
+        List<Employee> recent = employeeRepository
+                .findTop5ByOrganizationIdAndRoleIgnoreCaseOrderByCreatedOnDesc(orgId, "EMPLOYEE");
         return recent.stream()
                 .limit(3)
                 .map(e -> new AnalyticsResponse.RecentOnboarding(

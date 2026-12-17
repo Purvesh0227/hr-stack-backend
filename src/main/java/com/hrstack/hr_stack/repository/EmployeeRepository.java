@@ -88,9 +88,24 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
     List<Object[]> countAdminsByOrganizationIds(@Param("orgIds") Collection<UUID> orgIds);
 
     // ----company detail ----
-    long countByOrganizationIdAndRoleIgnoreCase(UUID organizationId, String role);
+//    long countByOrganizationIdAndRoleIgnoreCase(UUID organizationId, String role);
 
     List<Employee> findByOrganizationIdAndRoleIgnoreCase(UUID organizationId, String role);
 
     boolean existsByEmpIdStartingWith(String prefix);
+
+    // ---- analytics scope ----
+    long countByOrganizationIdAndRoleIgnoreCase(UUID organizationId, String role);
+
+    long countByOrganizationIdAndRoleIgnoreCaseAndStatusIgnoreCase(
+            UUID organizationId, String role, String status);
+
+    long countByOrganizationIdAndRoleIgnoreCaseAndCreatedOnBetween(
+            UUID organizationId, String role, Long from, Long to);
+
+    List<Employee> findTop5ByOrganizationIdAndRoleIgnoreCaseOrderByCreatedOnDesc(
+            UUID organizationId, String role);
+
+    List<Employee> findByOrganizationIdAndRoleIgnoreCaseAndStatusIgnoreCase(
+            UUID organizationId, String role, String status);
 }

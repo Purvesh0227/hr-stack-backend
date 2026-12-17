@@ -15,7 +15,6 @@ import org.springframework.web.util.HtmlUtils;
 public class InvitationEmailListener {
 
     private static final Logger log = LoggerFactory.getLogger(InvitationEmailListener.class);
-
     private static final long HOUR_MS = 60L * 60 * 1000;
 
     private final EmailService emailService;
@@ -31,31 +30,35 @@ public class InvitationEmailListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onInvitationCreated(InvitationCreatedEvent event) {
         try {
-            String html = emailService
-                    .loadTemplate("templates/email/company-invitation.html")
+            boolean employee = "EMPLOYEE".equals(event.role());
+
+            String template = employee
+                    ? "templates/email/employee-invitation.html"
+                    : "templates/email/company-invitation.html";
+            String path = employee ? "/register?token=" : "/set-password?token=";
+            String subject = employee
+                    ? "HR-Stack - You are invited to join " + event.organizationName()
+                    : "HR-Stack - Set up your company account";
+
+            String html = emailService.loadTemplate(template)
                     .replace("{{name}}", HtmlUtils.htmlEscape(event.firstName()))
                     .replace("{{orgName}}", HtmlUtils.htmlEscape(event.organizationName()))
-                    .replace("{{inviteUrl}}", HtmlUtils.htmlEscape(buildInviteUrl(event.rawToken())))
+                    .replace("{{inviteUrl}}", HtmlUtils.htmlEscape(buildUrl(path, event.rawToken())))
                     .replace("{{validFor}}", describeValidity(event.expiresOn()));
 
-            emailService.sendHtmlEmail(
-                    event.email(),
-                    "HR-Stack - Set up your company account",
-                    html);
+            emailService.sendHtmlEmail(event.email(), subject, html);
 
         } catch (RuntimeException e) {
-            // Company is already saved; the system admin can send a new invite later.
-            // Not logged: email address, token, stack trace (may contain provider text).
             log.error("Invitation email failed for organization {} ({})",
                     event.organizationId(), e.getClass().getSimpleName());
         }
     }
 
-    private String buildInviteUrl(String token) {
+    private String buildUrl(String path, String token) {
         String base = frontendUrl.endsWith("/")
                 ? frontendUrl.substring(0, frontendUrl.length() - 1)
                 : frontendUrl;
-        return base + "/set-password?token=" + token;
+        return base + path + token;
     }
 
     private String describeValidity(long expiresOn) {

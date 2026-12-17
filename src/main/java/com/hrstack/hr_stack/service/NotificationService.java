@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class NotificationService {
@@ -32,20 +33,20 @@ public class NotificationService {
     // =========================================================
 
     @Async("taskExecutor")
-    public void broadcastAttendanceOtp(String otp) {
+    public void broadcastAttendanceOtp(String otp, UUID orgId) {
 
-        List<Employee> employees =
-                employeeRepository.findByStatusIgnoreCase("ACTIVE");
+        // Only ACTIVE employees of the admin's org receive the OTP email.
+        // Status filter is case-insensitive; role filter excludes admins.
+        List<Employee> employees = employeeRepository
+                .findByOrganizationIdAndRoleIgnoreCaseAndStatusIgnoreCase(
+                        orgId, "EMPLOYEE", "ACTIVE");
 
         for (Employee employee : employees) {
-
             try {
                 sendAttendanceOtp(employee, otp);
             } catch (Exception e) {
                 System.err.println(
-                        "Failed to send attendance OTP to: "
-                                + employee.getEmail()
-                );
+                        "Failed to send attendance OTP to: " + employee.getEmail());
                 e.printStackTrace();
             }
         }

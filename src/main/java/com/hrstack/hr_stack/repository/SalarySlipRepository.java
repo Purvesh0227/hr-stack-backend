@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+
 
 public interface SalarySlipRepository  extends JpaRepository<SalarySlip,Long> {
     Optional<SalarySlip> findByEmpIdAndMonthAndYear(
@@ -71,5 +73,37 @@ public interface SalarySlipRepository  extends JpaRepository<SalarySlip,Long> {
             @Param("empId") String empId,
             @Param("month") int month,
             @Param("year") int year,
+            Pageable pageable);
+
+    @Query(value = """
+    SELECT s FROM SalarySlip s
+    LEFT JOIN Employee e ON e.empId = s.empId
+    WHERE s.organizationId = :orgId
+      AND (:month = 0 OR s.month = :month)
+      AND (:year = 0 OR s.year = :year)
+      AND (
+            LOWER(s.empId) LIKE :pattern ESCAPE '!'
+         OR LOWER(e.email) LIKE :pattern ESCAPE '!'
+         OR LOWER(CONCAT(COALESCE(e.firstName, ''), ' ', COALESCE(e.lastName, ''))) LIKE :pattern ESCAPE '!'
+      )
+    ORDER BY s.year DESC, s.month DESC, s.id DESC
+    """,
+            countQuery = """
+    SELECT COUNT(s) FROM SalarySlip s
+    LEFT JOIN Employee e ON e.empId = s.empId
+    WHERE s.organizationId = :orgId
+      AND (:month = 0 OR s.month = :month)
+      AND (:year = 0 OR s.year = :year)
+      AND (
+            LOWER(s.empId) LIKE :pattern ESCAPE '!'
+         OR LOWER(e.email) LIKE :pattern ESCAPE '!'
+         OR LOWER(CONCAT(COALESCE(e.firstName, ''), ' ', COALESCE(e.lastName, ''))) LIKE :pattern ESCAPE '!'
+      )
+    """)
+    Page<SalarySlip> searchAllForOrg(
+            @Param("orgId") UUID orgId,
+            @Param("month") int month,
+            @Param("year") int year,
+            @Param("pattern") String pattern,
             Pageable pageable);
 }

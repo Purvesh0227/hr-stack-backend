@@ -41,6 +41,15 @@ public class Organization {
     @Column(name = "created_by")
     private UUID createdBy;
 
+    @Column(name = "owner_first_name")
+    private String ownerFirstName;
+
+    @Column(name = "owner_last_name")
+    private String ownerLastName;
+
+    @Column(name = "owner_email")
+    private String ownerEmail;
+
     // Employee id counter, used from TASK 078
     @Column(name = "last_emp_seq", nullable = false)
     private int lastEmpSeq = 0;
@@ -83,6 +92,30 @@ public class Organization {
 
     public UUID getCreatedBy() { return createdBy; }
     public void setCreatedBy(UUID createdBy) { this.createdBy = createdBy; }
+
+    public String getOwnerFirstName() {
+        return ownerFirstName;
+    }
+
+    public void setOwnerFirstName(String ownerFirstName) {
+        this.ownerFirstName = ownerFirstName;
+    }
+
+    public String getOwnerLastName() {
+        return ownerLastName;
+    }
+
+    public void setOwnerLastName(String ownerLastName) {
+        this.ownerLastName = ownerLastName;
+    }
+
+    public String getOwnerEmail() {
+        return ownerEmail;
+    }
+
+    public void setOwnerEmail(String ownerEmail) {
+        this.ownerEmail = ownerEmail;
+    }
 
     public int getLastEmpSeq() { return lastEmpSeq; }
     public void setLastEmpSeq(int lastEmpSeq) { this.lastEmpSeq = lastEmpSeq; }

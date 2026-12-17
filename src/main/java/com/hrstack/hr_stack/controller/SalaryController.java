@@ -1,20 +1,24 @@
 package com.hrstack.hr_stack.controller;
 
 import com.hrstack.hr_stack.dto.PageResponse;
+import com.hrstack.hr_stack.entity.Employee;
 import com.hrstack.hr_stack.entity.SalarySlip;
 import com.hrstack.hr_stack.entity.SalaryStructure;
+import com.hrstack.hr_stack.exception.ResourceNotFoundException;
+import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.service.SalaryCalculationService;
 import com.hrstack.hr_stack.service.SalaryFileStorageService;
 import com.hrstack.hr_stack.service.SalaryStructureService;
 import com.hrstack.hr_stack.service.TempToPermanentStorageService;
 import com.hrstack.hr_stack.util.SalaryObjectKeyUtil;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.Authentication;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import java.util.List;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/employee/salary")
@@ -26,40 +30,33 @@ public class SalaryController {
     private final SalaryStructureService salaryStructureService;
     private final SalaryFileStorageService salaryFileStorageService;
     private final TempToPermanentStorageService tempToPermanentStorageService;
+    private final EmployeeRepository employeeRepository;
 
     public SalaryController(
             SalaryCalculationService salaryCalculationService,
             SalaryStructureService salaryStructureService,
             SalaryFileStorageService salaryFileStorageService,
-            TempToPermanentStorageService tempToPermanentStorageService) {
-
+            TempToPermanentStorageService tempToPermanentStorageService,
+            EmployeeRepository employeeRepository) {
         this.salaryCalculationService = salaryCalculationService;
         this.salaryStructureService = salaryStructureService;
         this.salaryFileStorageService = salaryFileStorageService;
         this.tempToPermanentStorageService = tempToPermanentStorageService;
+        this.employeeRepository = employeeRepository;
     }
 
     @PostMapping("/structure")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<SalaryStructure> createOrUpdateSalaryStructure(
             @RequestBody SalaryStructure salaryStructure) {
-
-        SalaryStructure savedStructure =
-                salaryStructureService.createOrUpdateSalaryStructure(
-                        salaryStructure
-                );
-
-        return ResponseEntity.ok(savedStructure);
+        return ResponseEntity.ok(
+                salaryStructureService.createOrUpdateSalaryStructure(salaryStructure));
     }
 
     @GetMapping("/structure/{empId}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<SalaryStructure> getSalaryStructure(
-            @PathVariable String empId) {
-
-        return ResponseEntity.ok(
-                salaryStructureService.getSalaryStructure(empId)
-        );
+    public ResponseEntity<SalaryStructure> getSalaryStructure(@PathVariable String empId) {
+        return ResponseEntity.ok(salaryStructureService.getSalaryStructure(empId));
     }
 
     @PostMapping("/generate")
@@ -68,15 +65,7 @@ public class SalaryController {
             @RequestParam String empId,
             @RequestParam int month,
             @RequestParam int year) {
-
-        SalarySlip salarySlip =
-                salaryCalculationService.generateSalary(
-                        empId,
-                        month,
-                        year
-                );
-
-        return ResponseEntity.ok(salarySlip);
+        return ResponseEntity.ok(salaryCalculationService.generateSalary(empId, month, year));
     }
 
     @PostMapping("/replace")
@@ -85,40 +74,22 @@ public class SalaryController {
             @RequestParam String empId,
             @RequestParam int month,
             @RequestParam int year,
-            @RequestParam String tempObjectKey) {
+            @RequestParam String tempObjectKey,
+            Authentication authentication) {
 
-        SalarySlip salarySlip =
-                salaryCalculationService.getSalarySlip(
-                        empId,
-                        month,
-                        year
-                );
+        // TASK 080: admin must own the employee
+        enforceOrgForAdmin(authentication, empId);
 
-        String permanentObjectKey =
-                SalaryObjectKeyUtil.buildSalarySlipObjectKey(
-                        empId,
-                        month,
-                        year
-                );
+        SalarySlip salarySlip = salaryCalculationService.getSalarySlip(empId, month, year);
+        String permanentObjectKey = SalaryObjectKeyUtil.buildSalarySlipObjectKey(empId, month, year);
 
-        String updatedObjectKey = tempToPermanentStorageService.replaceSalarySlip(
-                tempObjectKey,
-                permanentObjectKey,
-                salarySlip.getGeneratedAt()
-        );
+        tempToPermanentStorageService.replaceSalarySlip(
+                tempObjectKey, permanentObjectKey, salarySlip.getGeneratedAt());
 
         salarySlip.setPdfObjectKey(permanentObjectKey);
-
-        SalarySlip updatedSalarySlip =
-                salaryCalculationService.updateSalarySlip(
-                        salarySlip
-                );
-
-        salaryCalculationService.notifySalarySlipReplaced(
-                updatedSalarySlip
-        );
-
-        return ResponseEntity.ok(updatedSalarySlip);
+        SalarySlip updated = salaryCalculationService.updateSalarySlip(salarySlip);
+        salaryCalculationService.notifySalarySlipReplaced(updated);
+        return ResponseEntity.ok(updated);
     }
 
     @GetMapping("/download")
@@ -127,24 +98,18 @@ public class SalaryController {
     public ResponseEntity<byte[]> downloadSalarySlip(
             @RequestParam String empId,
             @RequestParam int month,
-            @RequestParam int year) {
+            @RequestParam int year,
+            Authentication authentication) {
 
-        SalarySlip salarySlip =
-                salaryCalculationService.getSalarySlip(
-                        empId, month, year
-                );
+        enforceOrgIfAdmin(authentication, empId);
 
-        byte[] pdfBytes =
-                salaryFileStorageService.downloadSalarySlipFromEitherBucket(
-                        salarySlip.getPdfObjectKey()
-                );
+        SalarySlip salarySlip = salaryCalculationService.getSalarySlip(empId, month, year);
+        byte[] pdfBytes = salaryFileStorageService
+                .downloadSalarySlipFromEitherBucket(salarySlip.getPdfObjectKey());
 
         return ResponseEntity.ok()
-                .header(
-                        "Content-Disposition",
-                        "attachment; filename=salary-slip-"
-                                + empId + "-" + month + "-" + year + ".pdf"
-                )
+                .header("Content-Disposition",
+                        "attachment; filename=salary-slip-" + empId + "-" + month + "-" + year + ".pdf")
                 .header("Content-Type", "application/pdf")
                 .body(pdfBytes);
     }
@@ -172,22 +137,37 @@ public class SalaryController {
     public ResponseEntity<String> getSalarySlipUrl(
             @PathVariable String empId,
             @RequestParam int month,
-            @RequestParam int year) {
+            @RequestParam int year,
+            Authentication authentication) {
 
-        SalarySlip salarySlip =
-                salaryCalculationService.getSalarySlip(
-                        empId,
-                        month,
-                        year
-                );
+        enforceOrgIfAdmin(authentication, empId);
 
-        String signedUrl =
-                salaryFileStorageService.getSalarySlipSignedUrlFromEitherBucket(
-                        salarySlip.getPdfObjectKey()
-                );
-
-
-
+        SalarySlip salarySlip = salaryCalculationService.getSalarySlip(empId, month, year);
+        String signedUrl = salaryFileStorageService
+                .getSalarySlipSignedUrlFromEitherBucket(salarySlip.getPdfObjectKey());
         return ResponseEntity.ok(signedUrl);
+    }
+
+    // ---------------- TASK 080 helpers ----------------
+
+    /** Admin must own the target employee; only enforced when the caller is ADMIN. */
+    private void enforceOrgIfAdmin(Authentication auth, String empId) {
+        boolean isAdmin = auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        if (isAdmin) {
+            enforceOrgForAdmin(auth, empId);
+        }
+    }
+
+    private void enforceOrgForAdmin(Authentication auth, String empId) {
+        Employee admin = employeeRepository.findByEmail(auth.getName())
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        Employee target = employeeRepository.findByEmpId(empId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found: " + empId));
+        UUID orgId = admin.getOrganizationId();
+        if (orgId == null || !orgId.equals(target.getOrganizationId())) {
+            // 404 — don't reveal that the employee exists in another company
+            throw new ResourceNotFoundException("Employee not found: " + empId);
+        }
     }
 }

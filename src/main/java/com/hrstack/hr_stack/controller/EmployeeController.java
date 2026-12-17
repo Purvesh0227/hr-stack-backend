@@ -57,56 +57,6 @@ public class EmployeeController {
     private LoginRateLimiter loginRateLimiter;
 
 
-    // =========================================================
-    // REGISTER EMPLOYEE
-    // =========================================================
-
-    @PostMapping(
-            value = "/register",
-            consumes = "multipart/form-data"
-    )
-    public ResponseEntity<?> registerEmployee(
-            @Valid @ModelAttribute RegisterEmployeeRequest request) {
-
-        try {
-
-            Employee savedEmployee =
-                    employeeService.registerEmployee(request);
-
-            return ResponseEntity.ok(savedEmployee);
-
-        } catch (RuntimeException e) {
-
-            return ResponseEntity
-                    .badRequest()
-                    .body(Map.of("error", e.getMessage()));
-        }
-    }
-
-
-    // =========================================================
-    // CREATE ADMIN
-    // =========================================================
-
-    @PostMapping("/createAdmin")
-    public ResponseEntity<?> createAdmin(
-            @Valid @RequestBody Employee employee) {
-
-        try {
-
-            Employee savedAdmin =
-                    employeeService.createAdmin(employee);
-
-            return ResponseEntity.ok(savedAdmin);
-
-        } catch (RuntimeException e) {
-
-            return ResponseEntity
-                    .badRequest()
-                    .body(Map.of("error", e.getMessage()));
-        }
-    }
-
 
     // =========================================================
     // GET ALL EMPLOYEES

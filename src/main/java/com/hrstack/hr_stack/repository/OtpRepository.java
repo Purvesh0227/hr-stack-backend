@@ -12,4 +12,12 @@ public interface OtpRepository extends JpaRepository<Otp, UUID> {
             Long date,
             String department
     );
+
+//    Optional<Otp> findTopByOtpAndOrganizationIdOrderByCreatedOnDesc(
+//            String otp, UUID organizationId);
+
+    Optional<Otp> findTopByDateAndDepartmentAndOrganizationIdOrderByCreatedOnDesc(
+            Long date, String department, UUID organizationId);
+
+    Optional<Otp> findTopByOrganizationIdOrderByCreatedOnDesc(UUID organizationId);
 }

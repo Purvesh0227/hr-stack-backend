@@ -2,6 +2,8 @@ package com.hrstack.hr_stack.service;
 
 import com.hrstack.hr_stack.dto.InviteAdminRequest;
 import com.hrstack.hr_stack.dto.OrganizationAuditItem;
+import com.hrstack.hr_stack.event.InvitationCreatedEvent;
+
 import com.hrstack.hr_stack.dto.OrganizationDetailResponse;
 import com.hrstack.hr_stack.entity.Employee;
 import com.hrstack.hr_stack.entity.Organization;
@@ -141,7 +143,25 @@ public class OrganizationManageService {
         organizationRepository.save(org);
 
         auditService.log(orgId, actorId, "APPROVED", "Company approved");
+
+        // TASK 079: self-registered org -> auto-invite the owner as ADMIN
+        if (org.getOwnerEmail() != null && !org.getOwnerEmail().isBlank()) {
+            inviteOwnerForSelfRegistered(org, actorId);
+        }
+
         return getDetail(orgId);
+    }
+
+    // Helper placed next to approve(...)
+    private void inviteOwnerForSelfRegistered(Organization org, UUID actorId) {
+        invitationService.createAdminInvitation(
+                org,
+                org.getOwnerFirstName() != null ? org.getOwnerFirstName() : "",
+                org.getOwnerLastName()  != null ? org.getOwnerLastName()  : "",
+                org.getOwnerEmail(),
+                actorId);
+        auditService.log(org.getId(), actorId, "OWNER_INVITED",
+                "Owner invitation sent to " + org.getOwnerEmail());
     }
 
     /** Pending -> Rejected, with a reason shown to the owner. */

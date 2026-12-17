@@ -10,6 +10,8 @@ import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.AttendanceRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.OtpRepository;
+import com.hrstack.hr_stack.security.CurrentUserOrg;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -49,23 +52,31 @@ class AttendanceServiceTest {
     private static final String EMP_ID = "HRStack_2025_IT_001";
     private static final UUID EMPLOYEE_ID =
             UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID ORG_ID =
+            UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
     @Mock private AttendanceRepository attendanceRepository;
     @Mock private EmployeeRepository employeeRepository;
     @Mock private OtpRepository otpRepository;
     @Mock private PasswordEncoder passwordEncoder;
+    @Mock private CurrentUserOrg currentUserOrg;
 
     @InjectMocks
     private AttendanceService service;
+
+    @BeforeEach
+    void wireOrg() {
+        lenient().when(currentUserOrg.requireOrgId()).thenReturn(ORG_ID);
+    }
 
     private static Employee employee(String role) {
         Employee e = new Employee(EMPLOYEE_ID, "testing", "Test", EMAIL,
                 "9999999999", "password", role);
         e.setEmpId(EMP_ID);
+        e.setOrganizationId(ORG_ID);
         return e;
     }
 
-    // Otp with a FUTURE expiry so passwordEncoder.matches() gets reached
     private static com.hrstack.hr_stack.entity.Otp freshOtp() {
         long now = System.currentTimeMillis();
         com.hrstack.hr_stack.entity.Otp o = new com.hrstack.hr_stack.entity.Otp();
@@ -74,10 +85,10 @@ class AttendanceServiceTest {
         o.setExpiredOn(now + 4 * 60_000);
         o.setDate(now);
         o.setDepartment("IT");
+        o.setOrganizationId(ORG_ID);
         return o;
     }
 
-    // Otp already expired, used to trigger the "OTP is expired" branch
     private static com.hrstack.hr_stack.entity.Otp expiredOtp() {
         long now = System.currentTimeMillis();
         com.hrstack.hr_stack.entity.Otp o = new com.hrstack.hr_stack.entity.Otp();
@@ -86,6 +97,7 @@ class AttendanceServiceTest {
         o.setExpiredOn(now - 5 * 60_000);
         o.setDate(now - 10 * 60_000);
         o.setDepartment("IT");
+        o.setOrganizationId(ORG_ID);
         return o;
     }
 
@@ -115,22 +127,25 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("throws ResourceNotFound when no OTP has ever been generated")
+        @DisplayName("throws BadRequest 'Invalid OTP' when no OTP exists for the caller's org")
         void noOtpExists() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
-            when(otpRepository.findTopByOrderByCreatedOnDesc()).thenReturn(Optional.empty());
+            when(otpRepository.findTopByOrganizationIdOrderByCreatedOnDesc(ORG_ID))
+                    .thenReturn(Optional.empty());
 
-            assertThrows(ResourceNotFoundException.class,
+            // Service behavior changed in TASK 080 — no OTP for this org means
+            // "Invalid OTP" (400), not "OTP not found" (404). Less info leak.
+            assertBadRequest("Invalid OTP",
                     () -> service.markAttendance(EMAIL, "123456"));
 
             verify(attendanceRepository, never()).save(any());
         }
 
         @Test
-        @DisplayName("throws BadRequest 'Invalid OTP' when code does not match")
         void invalidOtp() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
-            when(otpRepository.findTopByOrderByCreatedOnDesc()).thenReturn(Optional.of(freshOtp()));
+            when(otpRepository.findTopByOrganizationIdOrderByCreatedOnDesc(ORG_ID))
+                    .thenReturn(Optional.of(freshOtp()));
             when(passwordEncoder.matches("000000", "stored-hash")).thenReturn(false);
 
             assertBadRequest("Invalid OTP",
@@ -140,10 +155,10 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("throws BadRequest 'OTP is expired' when now > expiresOn")
         void expiredOtpCase() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
-            when(otpRepository.findTopByOrderByCreatedOnDesc()).thenReturn(Optional.of(expiredOtp()));
+            when(otpRepository.findTopByOrganizationIdOrderByCreatedOnDesc(ORG_ID))
+                    .thenReturn(Optional.of(expiredOtp()));
             when(passwordEncoder.matches("123456", "stored-hash")).thenReturn(true);
 
             assertBadRequest("OTP is expired",
@@ -153,10 +168,10 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("throws BadRequest 'already marked' when today's attendance exists")
         void alreadyMarkedToday() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
-            when(otpRepository.findTopByOrderByCreatedOnDesc()).thenReturn(Optional.of(freshOtp()));
+            when(otpRepository.findTopByOrganizationIdOrderByCreatedOnDesc(ORG_ID))
+                    .thenReturn(Optional.of(freshOtp()));
             when(passwordEncoder.matches("123456", "stored-hash")).thenReturn(true);
             when(attendanceRepository.existsByEmpIdAndMarkedOnBetween(
                     eq(EMP_ID), any(), any())).thenReturn(true);
@@ -168,10 +183,10 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("saves PRESENT attendance with empId and current timestamp")
         void success() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
-            when(otpRepository.findTopByOrderByCreatedOnDesc()).thenReturn(Optional.of(freshOtp()));
+            when(otpRepository.findTopByOrganizationIdOrderByCreatedOnDesc(ORG_ID))
+                    .thenReturn(Optional.of(freshOtp()));
             when(passwordEncoder.matches("123456", "stored-hash")).thenReturn(true);
             when(attendanceRepository.existsByEmpIdAndMarkedOnBetween(
                     eq(EMP_ID), any(), any())).thenReturn(false);
@@ -185,6 +200,7 @@ class AttendanceServiceTest {
             assertEquals(EMP_ID, result.getEmpId());
             assertEquals("PRESENT", result.getStatus());
             assertTrue(result.getMarkedOn() >= before && result.getMarkedOn() <= after);
+            assertEquals(ORG_ID, result.getOrganizationId());
 
             ArgumentCaptor<Attendance> captor = ArgumentCaptor.forClass(Attendance.class);
             verify(attendanceRepository).save(captor.capture());
@@ -198,7 +214,6 @@ class AttendanceServiceTest {
     class ViewAttendance {
 
         @Test
-        @DisplayName("throws ResourceNotFound when employee email not found")
         void employeeMissing() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
 
@@ -207,7 +222,6 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("throws BadRequest when from > to")
         void fromAfterTo() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
 
@@ -218,7 +232,6 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("scope=MY uses JWT empId and ignores search")
         void myScopeUsesJwtEmpId() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
             when(attendanceRepository.findMine(eq(EMP_ID), anyLong(), anyLong(), any(Pageable.class)))
@@ -229,11 +242,10 @@ class AttendanceServiceTest {
 
             assertNotNull(response);
             verify(attendanceRepository).findMine(eq(EMP_ID), eq(100L), eq(200L), any(Pageable.class));
-            verify(attendanceRepository, never()).searchAll(anyLong(), anyLong(), anyString(), any());
+            verify(attendanceRepository, never()).searchAllForOrg(any(), anyLong(), anyLong(), anyString(), any());
         }
 
         @Test
-        @DisplayName("scope=MY null from/to become 0 and Long.MAX_VALUE")
         void myScopeDefaultsDateRange() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
             when(attendanceRepository.findMine(eq(EMP_ID), eq(0L), eq(Long.MAX_VALUE), any(Pageable.class)))
@@ -245,7 +257,6 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("scope=ALL denies EMPLOYEE with AccessDeniedException")
         void allScopeDeniesEmployee() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
 
@@ -257,34 +268,33 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("scope=ALL allows ADMIN and calls searchAll")
         void allScopeAllowsAdmin() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("ADMIN")));
-            when(attendanceRepository.searchAll(eq(0L), eq(200L), anyString(), any(Pageable.class)))
+            when(attendanceRepository.searchAllForOrg(eq(ORG_ID), eq(0L), eq(200L), anyString(), any(Pageable.class)))
                     .thenReturn(emptyPage());
 
             service.viewAttendance(EMAIL, "ALL", "purvesh", 0L, 200L, 0, 10);
 
-            verify(attendanceRepository).searchAll(eq(0L), eq(200L), eq("%purvesh%"), any(Pageable.class));
+            verify(attendanceRepository).searchAllForOrg(
+                    eq(ORG_ID), eq(0L), eq(200L), eq("%purvesh%"), any(Pageable.class));
         }
 
         @Test
-        @DisplayName("scope=ALL truncates search longer than 50 chars")
         void allScopeTruncatesSearch() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("ADMIN")));
-            when(attendanceRepository.searchAll(anyLong(), anyLong(), anyString(), any(Pageable.class)))
+            when(attendanceRepository.searchAllForOrg(any(), anyLong(), anyLong(), anyString(), any(Pageable.class)))
                     .thenReturn(emptyPage());
 
             String longSearch = "a".repeat(80);
             service.viewAttendance(EMAIL, "ALL", longSearch, 0L, 200L, 0, 10);
 
             ArgumentCaptor<String> patCaptor = ArgumentCaptor.forClass(String.class);
-            verify(attendanceRepository).searchAll(anyLong(), anyLong(), patCaptor.capture(), any());
+            verify(attendanceRepository).searchAllForOrg(
+                    eq(ORG_ID), anyLong(), anyLong(), patCaptor.capture(), any());
             assertEquals("%" + "a".repeat(50) + "%", patCaptor.getValue());
         }
 
         @Test
-        @DisplayName("invalid scope is rejected")
         void invalidScope() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
 
@@ -295,7 +305,6 @@ class AttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("page size is clamped to 50 and negative page to 0")
         void pageSizeClamped() {
             when(employeeRepository.findByEmail(EMAIL)).thenReturn(Optional.of(employee("EMPLOYEE")));
             when(attendanceRepository.findMine(eq(EMP_ID), anyLong(), anyLong(), any(Pageable.class)))

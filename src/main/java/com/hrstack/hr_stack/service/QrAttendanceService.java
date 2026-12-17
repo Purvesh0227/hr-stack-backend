@@ -13,6 +13,7 @@ import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.AttendanceRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.QrAttendanceSessionRepository;
+import com.hrstack.hr_stack.security.CurrentUserOrg;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -32,9 +33,7 @@ import java.util.UUID;
 @Service
 public class QrAttendanceService {
 
-
     private static final long SESSION_TTL_MS = 5 * 60 * 1000L;
-
     private static final int TOKEN_BYTES = 32;
     private static final int MAX_TOKEN_LENGTH = 100;
     private static final int MAX_DEPARTMENT_LENGTH = 100;
@@ -44,23 +43,26 @@ public class QrAttendanceService {
     private final QrAttendanceSessionRepository sessionRepository;
     private final AttendanceRepository attendanceRepository;
     private final EmployeeRepository employeeRepository;
+    private final CurrentUserOrg currentUserOrg;
     private final ZoneId zone;
 
     public QrAttendanceService(
             QrAttendanceSessionRepository sessionRepository,
             AttendanceRepository attendanceRepository,
             EmployeeRepository employeeRepository,
+            CurrentUserOrg currentUserOrg,
             @Value("${app.attendance.zone:}") String zoneId) {
 
         this.sessionRepository = sessionRepository;
         this.attendanceRepository = attendanceRepository;
         this.employeeRepository = employeeRepository;
+        this.currentUserOrg = currentUserOrg;
         this.zone = (zoneId == null || zoneId.isBlank())
                 ? ZoneId.systemDefault()
                 : ZoneId.of(zoneId.trim());
     }
 
-//admin creates session
+    /** Admin creates a QR session for their own company. */
     @Transactional
     public QrSessionResponse createSession(String adminEmail, String department) {
         Employee admin = findEmployee(adminEmail);
@@ -69,8 +71,12 @@ public class QrAttendanceService {
             throw new AccessDeniedException("Access denied. You are not Admin");
         }
 
-        String dept = department == null ? "" : department.trim();
+        UUID orgId = admin.getOrganizationId();
+        if (orgId == null) {
+            throw new BadRequestException("No organization linked to this account");
+        }
 
+        String dept = department == null ? "" : department.trim();
         if (dept.isEmpty()) {
             throw new BadRequestException("Department is required.");
         }
@@ -78,8 +84,8 @@ public class QrAttendanceService {
             throw new BadRequestException("Department is too long.");
         }
 
-        // New QR replaces old one for this department
-        sessionRepository.revokeActiveByDepartment(dept);
+        // TASK 080: revoke only this org's active QR for the department
+        sessionRepository.revokeActiveByDepartment(dept, orgId);
 
         byte[] raw = new byte[TOKEN_BYTES];
         secureRandom.nextBytes(raw);
@@ -94,8 +100,7 @@ public class QrAttendanceService {
         session.setCreatedOn(now);
         session.setExpiresOn(now + SESSION_TTL_MS);
         session.setStatus(QrAttendanceSession.STATUS_ACTIVE);
-
-        session.setOrganizationId(admin.getOrganizationId());
+        session.setOrganizationId(orgId);
 
         QrAttendanceSession saved = sessionRepository.save(session);
 
@@ -108,13 +113,13 @@ public class QrAttendanceService {
                 now);
     }
 
-
     @Transactional(readOnly = true)
     public QrSessionStatusResponse getSessionStatus(UUID sessionId) {
+        UUID orgId = currentUserOrg.requireOrgId();
 
-        QrAttendanceSession session = sessionRepository.findById(sessionId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("QR session not found"));
+        QrAttendanceSession session = sessionRepository
+                .findByUuidAndOrganizationId(sessionId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("QR session not found"));
 
         long now = System.currentTimeMillis();
 
@@ -136,36 +141,40 @@ public class QrAttendanceService {
                 attendanceRepository.countBySessionId(session.getUuid()));
     }
 
-
     @Transactional
     public void revokeSession(UUID sessionId) {
+        UUID orgId = currentUserOrg.requireOrgId();
 
-        QrAttendanceSession session = sessionRepository.findById(sessionId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("QR session not found"));
+        QrAttendanceSession session = sessionRepository
+                .findByUuidAndOrganizationId(sessionId, orgId)
+                .orElseThrow(() -> new ResourceNotFoundException("QR session not found"));
 
         session.setStatus(QrAttendanceSession.STATUS_REVOKED);
         sessionRepository.save(session);
     }
 
-
-
+    /** Employee scans a token. The employee's org is matched to the session's org. */
     @Transactional
     public QrMarkResponse markAttendance(String email, String token) {
 
-        // 1. Token shape
         if (token == null || token.isBlank() || token.length() > MAX_TOKEN_LENGTH) {
             throw invalidQr();
         }
 
-        // 2. Session lookup (hash lookup, token is 256-bit random)
+        Employee employee = findEmployee(email);
+
+        UUID orgId = employee.getOrganizationId();
+        if (orgId == null) {
+            throw invalidQr();
+        }
+
+        // TASK 080: org-scoped token lookup — cross-company scans fail here
         QrAttendanceSession session = sessionRepository
-                .findByTokenHash(sha256Hex(token.trim()))
+                .findByTokenHashAndOrganizationId(sha256Hex(token.trim()), orgId)
                 .orElseThrow(QrAttendanceService::invalidQr);
 
         long now = System.currentTimeMillis();
 
-        // 3. Revoked / expired (server clock only)
         if (QrAttendanceSession.STATUS_REVOKED.equals(session.getStatus())) {
             throw new QrAttendanceException(
                     HttpStatus.GONE,
@@ -179,9 +188,6 @@ public class QrAttendanceService {
                     "This QR code has expired. Ask your admin for a new one.");
         }
 
-        // 4. Employee comes from JWT, never from request body
-        Employee employee = findEmployee(email);
-
         boolean activeAccount = "ACTIVE".equalsIgnoreCase(employee.getStatus());
         boolean allowedRole = "ADMIN".equalsIgnoreCase(employee.getRole())
                 || "EMPLOYEE".equalsIgnoreCase(employee.getRole());
@@ -193,7 +199,6 @@ public class QrAttendanceService {
                     "Your account is not eligible to mark attendance.");
         }
 
-        // 5. Already marked today? (same window logic as OTP flow)
         LocalDate today = LocalDate.now(zone);
         long startOfDay = today.atStartOfDay(zone).toInstant().toEpochMilli();
         long endOfDay = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
@@ -203,7 +208,6 @@ public class QrAttendanceService {
             throw alreadyMarked();
         }
 
-        // 6. Save. Unique index (emp_id, attendance_date) stops double-tap race.
         Attendance attendance = new Attendance();
         attendance.setEmpId(employee.getEmpId());
         attendance.setMarkedOn(now);
@@ -211,8 +215,7 @@ public class QrAttendanceService {
         attendance.setMethod("QR");
         attendance.setSessionId(session.getUuid());
         attendance.setAttendanceDate(today);
-
-        attendance.setOrganizationId(employee.getOrganizationId());
+        attendance.setOrganizationId(orgId);
 
         try {
             attendanceRepository.saveAndFlush(attendance);
@@ -223,14 +226,10 @@ public class QrAttendanceService {
         return new QrMarkResponse(now, "PRESENT", "QR");
     }
 
-
-
     private Employee findEmployee(String email) {
         return employeeRepository.findByEmail(email)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException("Employee not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
     }
-
 
     private static QrAttendanceException invalidQr() {
         return new QrAttendanceException(

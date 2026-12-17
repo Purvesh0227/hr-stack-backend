@@ -49,4 +49,6 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
 
     @Query("select count(u) from Employee u where u.organizationId = :orgId and u.role = 'ADMIN'")
     long countAdminsByOrgId(@Param("id") UUID orgId);
+
+    boolean existsByOwnerEmailIgnoreCase(String ownerEmail);
 }

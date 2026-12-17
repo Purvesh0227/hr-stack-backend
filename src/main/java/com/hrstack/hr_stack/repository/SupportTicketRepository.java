@@ -6,20 +6,30 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface SupportTicketRepository extends JpaRepository<SupportTicket, UUID> {
-// Fetch tickets by status and sort by newest first
+
+    // Existing global queries — left in place, unused by admin endpoints after TASK 080
     Page<SupportTicket> findByStatusOrderByCreatedOnDesc(String status, Pageable pageable);
-
-// Fetch all tickets sort by new first
     Page<SupportTicket> findAllByOrderByCreatedOnDesc(Pageable pageable);
-
-// Fetch tickets for a specific employee
     Page<SupportTicket> findByEmployeeIdOrderByCreatedOnDesc(UUID employeeId, Pageable pageable);
 
-//    for analytics
+    // ---- analytics (already added) ----
     long countByStatus(String status);
     long countByStatusAndPriority(String status, String priority);
+    long countByOrganizationIdAndStatus(UUID organizationId, String status);
+    long countByOrganizationIdAndStatusAndPriority(UUID organizationId, String status, String priority);
+
+    // ---- TASK 080: org-scoped admin listing ----
+    Page<SupportTicket> findByOrganizationIdOrderByCreatedOnDesc(
+            UUID organizationId, Pageable pageable);
+
+    Page<SupportTicket> findByOrganizationIdAndStatusOrderByCreatedOnDesc(
+            UUID organizationId, String status, Pageable pageable);
+
+    // ---- org-scoped lookup by id ----
+    Optional<SupportTicket> findByIdAndOrganizationId(UUID id, UUID organizationId);
 }

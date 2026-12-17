@@ -81,6 +81,8 @@ public class SecurityConfig {
                         // Invitation links are opened by people who are not logged in yet
                         .requestMatchers(HttpMethod.GET, "/invitation/validate").permitAll()
                         .requestMatchers(HttpMethod.POST, "/invitation/accept").permitAll()
+                        // Employee invite admin APIs (org admin only)
+                        .requestMatchers("/employee/invitation/**").hasRole("ADMIN")
 
                         // Frontend Static Resources (React)
 
@@ -102,7 +104,7 @@ public class SecurityConfig {
 
                         // Public APIs
                         .requestMatchers(
-                                "/employee/register",
+//                                "/employee/register",
                                 "/employee/login",
                                 "/employee/forgot-password",
                                 "/employee/verify-reset-otp",
@@ -116,10 +118,12 @@ public class SecurityConfig {
                                 "/employee/login/verify-otp",
                                 "/employee/login/resend-otp",
                                 "/employee/google-login",
-                                "/employee/google-signup/start",
-                                "/employee/google-signup/complete",
+//                                "/employee/google-signup/start",
+//                                "/employee/google-signup/complete",
                                 "/public/attendance-qr/**"
                         ).permitAll()
+
+                        .requestMatchers("/public/organization/**").permitAll()
 
 
                         // 1. Public: Read only released versions
@@ -145,7 +149,7 @@ public class SecurityConfig {
                         .requestMatchers("/employee/support/**").hasAnyRole("ADMIN", "EMPLOYEE")
 
                         .requestMatchers(
-                                "/employee/createAdmin",
+//                                "/employee/createAdmin",
                                 "/employee/createotp",
                                 "/employee/*/request-documents",
                                 "/employee/*/activate",

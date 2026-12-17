@@ -104,4 +104,51 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
       AND a.markedOn BETWEEN :from AND :to
 """)
     long countActivePresentBetween(@Param("from") long from, @Param("to") long to);
+
+    // ----analytics scope ----
+    long countByOrganizationIdAndStatusAndMarkedOnBetween(
+            UUID organizationId, String status, Long from, Long to);
+
+    @Query(value = """
+        SELECT COUNT(DISTINCT a.empId)
+        FROM Attendance a
+        JOIN Employee e ON e.empId = a.empId
+        WHERE a.organizationId = :orgId
+          AND e.status = 'ACTIVE'
+          AND a.status = 'PRESENT'
+          AND a.markedOn BETWEEN :from AND :to
+        """)
+    long countActivePresentBetweenForOrg(
+            @Param("orgId") UUID orgId,
+            @Param("from") long from,
+            @Param("to") long to);
+
+    @Query(value = """
+        SELECT new com.hrstack.hr_stack.dto.AttendanceResponse(
+            a.uuid, a.empId,
+            CONCAT(COALESCE(e.firstName, ''), ' ', COALESCE(e.lastName, '')),
+            a.markedOn, a.status)
+        FROM Attendance a
+        JOIN Employee e ON e.empId = a.empId
+        WHERE a.organizationId = :orgId
+          AND a.markedOn BETWEEN :from AND :to
+          AND ( LOWER(a.empId) LIKE :pattern ESCAPE '!'
+             OR LOWER(CONCAT(COALESCE(e.firstName, ''), ' ', COALESCE(e.lastName, ''))) LIKE :pattern ESCAPE '!' )
+        ORDER BY a.markedOn DESC, a.uuid
+        """,
+            countQuery = """
+        SELECT COUNT(a)
+        FROM Attendance a
+        JOIN Employee e ON e.empId = a.empId
+        WHERE a.organizationId = :orgId
+          AND a.markedOn BETWEEN :from AND :to
+          AND ( LOWER(a.empId) LIKE :pattern ESCAPE '!'
+             OR LOWER(CONCAT(COALESCE(e.firstName, ''), ' ', COALESCE(e.lastName, ''))) LIKE :pattern ESCAPE '!' )
+        """)
+    Page<AttendanceResponse> searchAllForOrg(
+            @Param("orgId") UUID orgId,
+            @Param("from") long from,
+            @Param("to") long to,
+            @Param("pattern") String pattern,
+            Pageable pageable);
 }

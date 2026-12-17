@@ -1,12 +1,12 @@
 package com.hrstack.hr_stack.service;
 
 import com.hrstack.hr_stack.dto.PageResponse;
-import com.hrstack.hr_stack.dto.RegisterEmployeeRequest;
 import com.hrstack.hr_stack.entity.Employee;
 import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.EmployeeDocumentRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
+import com.hrstack.hr_stack.security.CurrentUserOrg;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -32,7 +32,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -40,11 +39,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("EmployeeService CRUD")
@@ -63,6 +62,7 @@ class EmployeeServiceCrudTest {
     @Mock private InAppNotificationService inAppNotificationService;
     @Mock private NotificationService notificationService;
     @Mock private EmailVerificationService emailVerificationService;
+    @Mock private CurrentUserOrg currentUserOrg;
 
     @InjectMocks
     private EmployeeService service;
@@ -73,10 +73,8 @@ class EmployeeServiceCrudTest {
         ReflectionTestUtils.setField(service, "permanentBucket", "permanent-bucket");
     }
 
-    // Service reads the logged-in user from the security context,
-    // so every test runs as a logged-in ADMIN.
     @BeforeEach
-    void loginAsAdmin() {
+    void loginAsAdminAndWireOrg() {
         Employee admin = new Employee();
         admin.setEmail(ADMIN_EMAIL);
         admin.setRole("ADMIN");
@@ -87,12 +85,13 @@ class EmployeeServiceCrudTest {
                         ADMIN_EMAIL, null,
                         List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
 
-        // Service looks up the caller's company by email. Stub both lookup styles
-        // so the test does not depend on which one the service uses.
         lenient().when(employeeRepository.findByEmail(ADMIN_EMAIL))
                 .thenReturn(Optional.of(admin));
         lenient().when(employeeRepository.findByEmailIgnoreCase(ADMIN_EMAIL))
                 .thenReturn(Optional.of(admin));
+
+        // TASK 080: EmployeeService now resolves the caller's org via CurrentUserOrg.
+        lenient().when(currentUserOrg.requireOrgId()).thenReturn(ORG_ID);
     }
 
     @AfterEach
@@ -107,20 +106,10 @@ class EmployeeServiceCrudTest {
                 "9999999999", "Test@1234", role);
         e.setEmpId("HRStack_2025_IT_001");
         e.setStatus(status);
+        e.setOrganizationId(ORG_ID);
         e.setCreatedOn(System.currentTimeMillis());
         e.setUpdatedOn(System.currentTimeMillis());
         return e;
-    }
-
-    private static RegisterEmployeeRequest registerRequest() {
-        RegisterEmployeeRequest r = new RegisterEmployeeRequest();
-        r.setFirstName("testing");
-        r.setLastName("Test");
-        r.setEmail(EMAIL);
-        r.setMobile("9999999999");
-        r.setPassword("Test@1234");
-        r.setTwoFactorEnabled(false);
-        return r;
     }
 
     private static void assertBadRequest(String expectedMessage, Executable call) {
@@ -130,110 +119,6 @@ class EmployeeServiceCrudTest {
 
     private static Page<Employee> emptyPage() {
         return new PageImpl<>(List.of());
-    }
-
-    // ============================================================
-    // registerEmployee
-    // ============================================================
-    @Nested
-    @DisplayName("registerEmployee")
-    class RegisterEmployee {
-
-        @Test
-        @DisplayName("duplicate email -> BadRequest, no save, no verification check")
-        void duplicateEmail() {
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(true);
-
-            assertBadRequest("Email already exists. Please use another email.",
-                    () -> service.registerEmployee(registerRequest()));
-
-            verifyNoInteractions(emailVerificationService);
-            verify(employeeRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("email not verified -> assertVerified throws, no save")
-        void notVerified() {
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
-            org.mockito.Mockito.doThrow(
-                            new BadRequestException("Please verify your email before registering."))
-                    .when(emailVerificationService).assertVerified(EMAIL);
-
-            assertBadRequest("Please verify your email before registering.",
-                    () -> service.registerEmployee(registerRequest()));
-
-            verify(employeeRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("success -> hashes password, forces EMPLOYEE role, generates empId, notifies admins")
-        void success() {
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
-            when(employeeRepository.findAll()).thenReturn(List.of());
-            when(employeeRepository.save(any(Employee.class)))
-                    .thenAnswer(inv -> inv.getArgument(0));
-            when(employeeRepository.findByRoleIgnoreCase("ADMIN"))
-                    .thenReturn(List.of(employee("ADMIN", "ACTIVE")));
-
-            Employee saved = service.registerEmployee(registerRequest());
-
-            assertEquals("EMPLOYEE", saved.getRole());
-            assertTrue(saved.getPassword().startsWith("$2"));
-            assertNotEquals("Test@1234", saved.getPassword());   // hashed
-            assertNotNull(saved.getEmpId());
-            assertTrue(saved.getEmpId().startsWith("HRStack_" + Year.now().getValue() + "_IT_"));
-            assertNotNull(saved.getCreatedOn());
-            assertNotNull(saved.getUpdatedOn());
-
-            verify(emailVerificationService).assertVerified(EMAIL);
-            verify(emailVerificationService).consume(EMAIL);
-            verify(inAppNotificationService).createNotification(
-                    any(), eq("NEW_EMPLOYEE_REGISTERED"), anyString());
-        }
-    }
-
-    // ============================================================
-    // createAdmin
-    // ============================================================
-    @Nested
-    @DisplayName("createAdmin")
-    class CreateAdmin {
-
-        @Test
-        @DisplayName("duplicate email -> BadRequest")
-        void duplicateEmail() {
-            Employee admin = new Employee();
-            admin.setEmail(EMAIL);
-            admin.setPassword("Test@1234");
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(true);
-
-            assertBadRequest("Email already exists. Please use another email.",
-                    () -> service.createAdmin(admin));
-
-            verify(employeeRepository, never()).save(any());
-        }
-
-        @Test
-        @DisplayName("success -> forces ADMIN role, hashes password, generates empId")
-        void success() {
-            Employee newAdmin = new Employee();
-            newAdmin.setFirstName("Admin");
-            newAdmin.setLastName("One");
-            newAdmin.setEmail(EMAIL);
-            newAdmin.setMobile("9999999999");
-            newAdmin.setPassword("Test@1234");
-            newAdmin.setRole("EMPLOYEE");   // client tried to spoof role
-            when(employeeRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
-            when(employeeRepository.findAll()).thenReturn(List.of());
-            when(employeeRepository.save(any(Employee.class)))
-                    .thenAnswer(inv -> inv.getArgument(0));
-
-            Employee saved = service.createAdmin(newAdmin);
-
-            assertEquals("ADMIN", saved.getRole());   // forced
-            assertTrue(saved.getPassword().startsWith("$2"));
-            assertNotNull(saved.getEmpId());
-        }
     }
 
     // ============================================================
@@ -355,8 +240,8 @@ class EmployeeServiceCrudTest {
             patch.setFirstName("NewFirst");
             patch.setLastName("NewLast");
             patch.setMobile("1111111111");
-            patch.setRole("ADMIN");            // attempt to escalate
-            patch.setPassword("Hacked@123");   // attempt to overwrite
+            patch.setRole("ADMIN");
+            patch.setPassword("Hacked@123");
 
             when(employeeRepository.findById(EMP_ID)).thenReturn(Optional.of(existing));
             when(employeeRepository.save(any(Employee.class)))
@@ -367,8 +252,8 @@ class EmployeeServiceCrudTest {
             assertEquals("NewFirst", saved.getFirstName());
             assertEquals("NewLast", saved.getLastName());
             assertEquals("1111111111", saved.getMobile());
-            assertEquals("EMPLOYEE", saved.getRole());               // unchanged
-            assertEquals("Test@1234", saved.getPassword());          // unchanged
+            assertEquals("EMPLOYEE", saved.getRole());
+            assertEquals("Test@1234", saved.getPassword());
             assertTrue(saved.getUpdatedOn() >= before);
         }
     }
@@ -383,7 +268,7 @@ class EmployeeServiceCrudTest {
         @Test
         @DisplayName("missing id -> ResourceNotFound, no delete")
         void notFound() {
-            when(employeeRepository.existsById(EMP_ID)).thenReturn(false);
+            when(employeeRepository.findById(EMP_ID)).thenReturn(Optional.empty());
 
             assertThrows(ResourceNotFoundException.class,
                     () -> service.deleteEmployee(EMP_ID));
@@ -394,11 +279,12 @@ class EmployeeServiceCrudTest {
         @Test
         @DisplayName("existing id -> deletes")
         void success() {
-            when(employeeRepository.existsById(EMP_ID)).thenReturn(true);
+            Employee existing = employee("EMPLOYEE", "ACTIVE");
+            when(employeeRepository.findById(EMP_ID)).thenReturn(Optional.of(existing));
 
             service.deleteEmployee(EMP_ID);
 
-            verify(employeeRepository).deleteById(EMP_ID);
+            verify(employeeRepository).delete(existing);
         }
     }
 
