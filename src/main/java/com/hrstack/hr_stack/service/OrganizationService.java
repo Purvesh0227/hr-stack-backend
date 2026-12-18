@@ -27,6 +27,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.hrstack.hr_stack.dto.RenameOrganizationRequest;
+import com.hrstack.hr_stack.exception.AccessDeniedException;
+import com.hrstack.hr_stack.security.Roles;
 
 @Service
 public class OrganizationService {
@@ -78,6 +81,54 @@ public class OrganizationService {
         return new OrganizationMeResponse(
                 org.getId(),
                 org.getName(),
+                org.getOrgCode(),
+                org.getStatus(),
+                org.getRejectionReason(),
+                org.getSuspendReason());
+    }
+
+    /** Company admin renames their own company. System admin / employees are rejected. */
+    @Transactional
+    public OrganizationMeResponse renameMyOrganization(String email, RenameOrganizationRequest request) {
+
+        Employee employee = employeeRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        if (!Roles.ADMIN.equalsIgnoreCase(employee.getRole())) {
+            throw new AccessDeniedException("Only a company admin can rename the company.");
+        }
+
+        if (employee.getOrganizationId() == null) {
+            throw new BadRequestException("No organization linked to this account");
+        }
+
+        Organization org = organizationRepository.findById(employee.getOrganizationId())
+                .orElseThrow(() -> new ResourceNotFoundException("Organization not found"));
+
+        String newName = request.name().trim();
+        String oldName = org.getName();
+
+        if (newName.equals(oldName)) {
+            return new OrganizationMeResponse(
+                    org.getId(),
+                    org.getName(),
+                    org.getOrgCode(),
+                    org.getStatus(),
+                    org.getRejectionReason(),
+                    org.getSuspendReason());
+        }
+
+        org.setName(newName);
+        org.setUpdatedOn(System.currentTimeMillis());
+        organizationRepository.save(org);
+
+        auditService.log(org.getId(), employee.getId(), "ORG_RENAMED",
+                "Company renamed: " + oldName + " -> " + newName);
+
+        return new OrganizationMeResponse(
+                org.getId(),
+                org.getName(),
+                org.getOrgCode(),
                 org.getStatus(),
                 org.getRejectionReason(),
                 org.getSuspendReason());
