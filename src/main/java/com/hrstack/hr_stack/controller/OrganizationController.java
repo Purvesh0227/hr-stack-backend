@@ -19,6 +19,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.hrstack.hr_stack.dto.RenameOrganizationRequest;
+import org.springframework.web.bind.annotation.PatchMapping;
 
 @RestController
 @RequestMapping("/organization")
@@ -40,6 +42,16 @@ public class OrganizationController {
 
         return ResponseEntity.ok(
                 organizationService.getMyOrganization(authentication.getName()));
+    }
+
+    @SecurityRequirement(name = "bearerAuth")
+    @PatchMapping("/me")
+    public ResponseEntity<OrganizationMeResponse> renameMyOrganization(
+            Authentication authentication,
+            @Valid @RequestBody RenameOrganizationRequest request) {
+
+        return ResponseEntity.ok(
+                organizationService.renameMyOrganization(authentication.getName(), request));
     }
 
     // ---------------- System admin only ----------------
