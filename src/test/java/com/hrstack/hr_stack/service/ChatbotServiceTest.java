@@ -49,13 +49,13 @@ class ChatbotServiceTest {
         when(embeddingService.embedAsVectorString(question)).thenReturn(vector);
         when(chunkRepository.findTopKSimilar(vector, 3))
                 .thenReturn(List.<Object[]>of(new Object[]{7L, chunkContent, "knowledge/knowledge.md", 0.95}));
-        when(chatService.generateAnswer(eq(question), anyList(), anyList())).thenReturn(generated);
+        when(chatService.generateAnswer(eq(question), anyList(), anyList(), isNull())).thenReturn(generated);
 
-        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of()));
+        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of(), null));
 
         assertTrue(response.relevant());
         assertEquals(generated, response.answer());
-        verify(chatService).generateAnswer(eq(question), anyList(), anyList());
+        verify(chatService).generateAnswer(eq(question), anyList(), anyList(), isNull());
     }
 
     @Test
@@ -67,7 +67,7 @@ class ChatbotServiceTest {
         when(chunkRepository.findTopKSimilar(vector, 3))
                 .thenReturn(List.<Object[]>of(new Object[]{1L, "Some chunk", "knowledge/knowledge.md", 0.20}));
 
-        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of()));
+        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of(), null));
 
         assertFalse(response.relevant());
         assertEquals(ChatbotService.IRRELEVANT_MESSAGE, response.answer());
@@ -82,7 +82,7 @@ class ChatbotServiceTest {
         when(embeddingService.embedAsVectorString(question)).thenReturn(vector);
         when(chunkRepository.findTopKSimilar(vector, 3)).thenReturn(List.of());
 
-        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of()));
+        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of(), null));
 
         assertFalse(response.relevant());
         assertEquals(ChatbotService.IRRELEVANT_MESSAGE, response.answer());
@@ -97,10 +97,10 @@ class ChatbotServiceTest {
         when(embeddingService.embedAsVectorString(question)).thenReturn(vector);
         when(chunkRepository.findTopKSimilar(vector, 3))
                 .thenReturn(List.<Object[]>of(new Object[]{7L, "chunk", "knowledge/knowledge.md", 0.90}));
-        when(chatService.generateAnswer(eq(question), anyList(), anyList()))
+        when(chatService.generateAnswer(eq(question), anyList(), anyList(), isNull()))
                 .thenReturn(ChatbotService.IRRELEVANT_MESSAGE);
 
-        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of()));
+        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of(), null));
 
         assertFalse(response.relevant());
         assertEquals(ChatbotService.IRRELEVANT_MESSAGE, response.answer());
@@ -114,7 +114,7 @@ class ChatbotServiceTest {
         when(embeddingService.embedAsVectorString(question)).thenReturn(vector);
         when(chunkRepository.findTopKSimilar(vector, 3))
                 .thenReturn(List.<Object[]>of(new Object[]{8L, "QR session valid for 5 minutes.", "knowledge/knowledge.md", 0.92}));
-        when(chatService.generateAnswer(eq(question), anyList(), anyList())).thenReturn("5 minutes");
+        when(chatService.generateAnswer(eq(question), anyList(), anyList(), isNull())).thenReturn("5 minutes");
 
         List<ChatMessage> history = List.of(
                 new ChatMessage("user", "q1"),
@@ -131,12 +131,31 @@ class ChatbotServiceTest {
                 new ChatMessage("model", "a6")
         );
 
-        chatbotService.ask(new ChatRequest(question, history));
+        chatbotService.ask(new ChatRequest(question, history, null));
 
         verify(chatService).generateAnswer(eq(question), anyList(), argThat(passed ->
                 passed.size() == 10
                         && passed.get(0).content().equals("q2")
                         && passed.get(9).content().equals("a6")
-        ));
+        ), isNull());
+    }
+
+    @Test
+    void ask_passesCurrentPageToGemini() {
+        String question = "how do I do this?";
+        String vector = "[0.1,0.2,0.3]";
+        String page = "/attendance";
+
+        when(embeddingService.embedAsVectorString(question)).thenReturn(vector);
+        when(chunkRepository.findTopKSimilar(vector, 3))
+                .thenReturn(List.<Object[]>of(new Object[]{7L, "Attendance OTP valid 5 min.", "knowledge/knowledge.md", 0.95}));
+        when(chatService.generateAnswer(eq(question), anyList(), anyList(), eq(page)))
+                .thenReturn("On the Attendance page, enter the OTP and click Verify & Mark.");
+
+        ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of(), page));
+
+        assertTrue(response.relevant());
+        assertEquals("On the Attendance page, enter the OTP and click Verify & Mark.", response.answer());
+        verify(chatService).generateAnswer(eq(question), anyList(), anyList(), eq(page));
     }
 }

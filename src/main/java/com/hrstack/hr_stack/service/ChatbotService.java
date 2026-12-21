@@ -43,8 +43,22 @@ public class ChatbotService {
 
     public ChatResponse ask(ChatRequest request) {
         String question = request.question().trim();
+        String currentPage = request.currentPage();
 
-        String questionVector = embeddingService.embedAsVectorString(question);
+        // Augment the retrieval query with the page name so vague questions
+        // like "how do i do this" retrieve chunks for the current page.
+        String retrievalQuery = question;
+        if (currentPage != null && !currentPage.isBlank()) {
+            String pageKeyword = currentPage.replace("/", " ").trim();
+            if (!pageKeyword.isBlank()) {
+                retrievalQuery = question + " " + pageKeyword;
+            }
+        }
+
+        log.info("Question='{}' page='{}' retrievalQuery='{}'",
+                question, currentPage, retrievalQuery);
+
+        String questionVector = embeddingService.embedAsVectorString(retrievalQuery);
         List<Object[]> rows = chunkRepository.findTopKSimilar(questionVector, topK);
 
         for (Object[] row : rows) {
@@ -56,12 +70,6 @@ public class ChatbotService {
         if (rows.isEmpty()) {
             log.warn("Knowledge base returned no rows — is it seeded?");
             return new ChatResponse(IRRELEVANT_MESSAGE, false);
-        }
-
-        for (Object[] row : rows) {
-            log.info("Retrieved chunk id={} source={} sim={} preview={}",
-                    row[0], row[2], row[3],
-                    ((String) row[1]).substring(0, Math.min(60, ((String) row[1]).length())));
         }
 
         double bestSimilarity = toDouble(rows.get(0)[3]);
@@ -82,7 +90,7 @@ public class ChatbotService {
         }
 
         List<ChatMessage> history = sanitizeHistory(request.history());
-        String answer = chatService.generateAnswer(question, chunks, history);
+        String answer = chatService.generateAnswer(question, chunks, history, currentPage);
 
         boolean relevant = !IRRELEVANT_MESSAGE.equals(answer);
         return new ChatResponse(answer, relevant);
