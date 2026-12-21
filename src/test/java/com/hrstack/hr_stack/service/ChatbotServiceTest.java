@@ -143,10 +143,11 @@ class ChatbotServiceTest {
     @Test
     void ask_passesCurrentPageToGemini() {
         String question = "how do I do this?";
-        String vector = "[0.1,0.2,0.3]";
         String page = "/attendance";
+        String augmented = "how do I do this? attendance";
+        String vector = "[0.1,0.2,0.3]";
 
-        when(embeddingService.embedAsVectorString(question)).thenReturn(vector);
+        when(embeddingService.embedAsVectorString(augmented)).thenReturn(vector);
         when(chunkRepository.findTopKSimilar(vector, 3))
                 .thenReturn(List.<Object[]>of(new Object[]{7L, "Attendance OTP valid 5 min.", "knowledge/knowledge.md", 0.95}));
         when(chatService.generateAnswer(eq(question), anyList(), anyList(), eq(page)))
