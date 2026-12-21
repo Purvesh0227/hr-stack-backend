@@ -1,0 +1,111 @@
+package com.hrstack.hr_stack.service;
+
+import com.hrstack.hr_stack.dto.ChatbotDtos.ChatMessage;
+import com.hrstack.hr_stack.dto.ChatbotDtos.ChatRequest;
+import com.hrstack.hr_stack.dto.ChatbotDtos.ChatResponse;
+import com.hrstack.hr_stack.repository.KnowledgeChunkRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+
+@Service
+public class ChatbotService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatbotService.class);
+
+    public static final String IRRELEVANT_MESSAGE =
+            "This question is irrelevant to HRStack; I cannot answer it.";
+
+    private final GeminiEmbeddingService embeddingService;
+    private final GeminiChatService chatService;
+    private final KnowledgeChunkRepository chunkRepository;
+
+    @Value("${chatbot.similarity.threshold:0.70}")
+    private double threshold;
+
+    @Value("${chatbot.top-k:3}")
+    private int topK;
+
+    @Value("${chatbot.history.max-messages:10}")
+    private int maxHistory;
+
+    public ChatbotService(GeminiEmbeddingService embeddingService,
+                          GeminiChatService chatService,
+                          KnowledgeChunkRepository chunkRepository) {
+        this.embeddingService = embeddingService;
+        this.chatService = chatService;
+        this.chunkRepository = chunkRepository;
+    }
+
+    public ChatResponse ask(ChatRequest request) {
+        String question = request.question().trim();
+
+        String questionVector = embeddingService.embedAsVectorString(question);
+        List<Object[]> rows = chunkRepository.findTopKSimilar(questionVector, topK);
+
+        for (Object[] row : rows) {
+            String preview = ((String) row[1]);
+            preview = preview.substring(0, Math.min(60, preview.length()));
+            log.info("Retrieved id={} sim={} preview={}", row[0], row[3], preview);
+        }
+
+        if (rows.isEmpty()) {
+            log.warn("Knowledge base returned no rows — is it seeded?");
+            return new ChatResponse(IRRELEVANT_MESSAGE, false);
+        }
+
+        for (Object[] row : rows) {
+            log.info("Retrieved chunk id={} source={} sim={} preview={}",
+                    row[0], row[2], row[3],
+                    ((String) row[1]).substring(0, Math.min(60, ((String) row[1]).length())));
+        }
+
+        double bestSimilarity = toDouble(rows.get(0)[3]);
+        if (bestSimilarity < threshold) {
+            log.info("Irrelevant question (best similarity {}). Skipping Gemini.", bestSimilarity);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false);
+        }
+
+        List<String> chunks = new ArrayList<>();
+        for (Object[] row : rows) {
+            double sim = toDouble(row[3]);
+            if (sim >= threshold) {
+                chunks.add((String) row[1]); // content
+            }
+        }
+        if (chunks.isEmpty()) {
+            return new ChatResponse(IRRELEVANT_MESSAGE, false);
+        }
+
+        List<ChatMessage> history = sanitizeHistory(request.history());
+        String answer = chatService.generateAnswer(question, chunks, history);
+
+        boolean relevant = !IRRELEVANT_MESSAGE.equals(answer);
+        return new ChatResponse(answer, relevant);
+    }
+
+    private List<ChatMessage> sanitizeHistory(List<ChatMessage> history) {
+        if (history == null || history.isEmpty()) return List.of();
+
+        List<ChatMessage> clean = new ArrayList<>();
+        for (ChatMessage m : history) {
+            if (m == null || m.content() == null || m.content().isBlank()) continue;
+            String role = "model".equalsIgnoreCase(m.role()) ? "model" : "user";
+            clean.add(new ChatMessage(role, m.content().trim()));
+        }
+        if (clean.size() > maxHistory) {
+            return clean.subList(clean.size() - maxHistory, clean.size());
+        }
+        return clean;
+    }
+
+    private double toDouble(Object o) {
+        if (o == null) return 0.0;
+        if (o instanceof Number n) return n.doubleValue();
+        return Double.parseDouble(o.toString());
+    }
+}
