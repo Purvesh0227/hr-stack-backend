@@ -3,7 +3,9 @@ package com.hrstack.hr_stack.service;
 import com.hrstack.hr_stack.dto.ChatbotDtos.ChatMessage;
 import com.hrstack.hr_stack.dto.ChatbotDtos.ChatRequest;
 import com.hrstack.hr_stack.dto.ChatbotDtos.ChatResponse;
+import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.KnowledgeChunkRepository;
+import com.hrstack.hr_stack.repository.OrganizationRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class ChatbotService {
@@ -25,6 +28,8 @@ public class ChatbotService {
     private final GeminiEmbeddingService embeddingService;
     private final GeminiChatService chatService;
     private final KnowledgeChunkRepository chunkRepository;
+    private final EmployeeRepository employeeRepository;
+    private final OrganizationRepository organizationRepository;
 
     @Value("${chatbot.similarity.threshold:0.70}")
     private double threshold;
@@ -37,17 +42,25 @@ public class ChatbotService {
 
     public ChatbotService(GeminiEmbeddingService embeddingService,
                           GeminiChatService chatService,
-                          KnowledgeChunkRepository chunkRepository) {
+                          KnowledgeChunkRepository chunkRepository,
+                          EmployeeRepository employeeRepository,
+                          OrganizationRepository organizationRepository) {
         this.embeddingService = embeddingService;
         this.chatService = chatService;
         this.chunkRepository = chunkRepository;
+        this.employeeRepository = employeeRepository;
+        this.organizationRepository = organizationRepository;
     }
 
     public ChatResponse ask(ChatRequest request) {
-        return ask(request, DEFAULT_ROLE);
+        return ask(request, DEFAULT_ROLE, null);
     }
 
     public ChatResponse ask(ChatRequest request, String role) {
+        return ask(request, role, null);
+    }
+
+    public ChatResponse ask(ChatRequest request, String role, UUID orgId) {
         String safeRole = normalizeRole(role);
         String question = request.question().trim();
         String currentPage = request.currentPage();
@@ -67,6 +80,13 @@ public class ChatbotService {
                                 + " page (" + currentPage + ").",
                         true, 0, 0L);
             }
+        }
+
+        // Short-circuit: live count questions ("how many employees") answer
+        // directly from the DB without RAG.
+        ChatResponse countAnswer = tryAnswerCount(question, safeRole, orgId);
+        if (countAnswer != null) {
+            return countAnswer;
         }
 
         // Augment the retrieval query with the page name so vague questions
@@ -118,6 +138,96 @@ public class ChatbotService {
 
         boolean relevant = !IRRELEVANT_MESSAGE.equals(answer);
         return new ChatResponse(answer, relevant, 0, 0L);
+    }
+
+    /**
+     * Detect count questions ("how many employees", "number of admins",
+     * "how many organizations") and answer from the DB without RAG.
+     * Returns null if the question is not a count question.
+     */
+    private ChatResponse tryAnswerCount(String question, String role, UUID orgId) {
+        String q = question.toLowerCase().trim();
+
+        boolean asksCount = q.contains("how many")
+                || q.contains("number of")
+                || q.contains("total")
+                || q.contains("count");
+        if (!asksCount) {
+            return null;
+        }
+
+        boolean asksEmployee = q.contains("employee") || q.contains("employees");
+        boolean asksAdmin = q.contains("admin") || q.contains("admins");
+        boolean asksOrg = q.contains("organization") || q.contains("organizations")
+                || q.contains("company") || q.contains("companies");
+
+        if (!asksEmployee && !asksAdmin && !asksOrg) {
+            return null;
+        }
+
+        // EMPLOYEE cannot see any counts
+        if ("EMPLOYEE".equals(role)) {
+            return new ChatResponse(
+                    "Your role (EMPLOYEE) cannot view employee, admin, or company counts.",
+                    true, 0, 0L);
+        }
+
+        if (asksOrg) {
+            if (!"SYSTEM_ADMIN".equals(role)) {
+                return new ChatResponse(
+                        "Your role (" + role + ") cannot view company counts.",
+                        true, 0, 0L);
+            }
+            long total = organizationRepository.count();
+            return new ChatResponse(
+                    "There " + (total == 1 ? "is " : "are ") + total
+                            + " organization" + (total == 1 ? "" : "s")
+                            + " in HRStack.\n\n[Go to Organizations](/organizations)",
+                    true, 0, 0L);
+        }
+
+        if ("SYSTEM_ADMIN".equals(role)) {
+            if (asksEmployee) {
+                long total = employeeRepository.countByRole("EMPLOYEE");
+                return new ChatResponse(
+                        "There " + (total == 1 ? "is " : "are ") + total
+                                + " employee" + (total == 1 ? "" : "s")
+                                + " across all organizations.\n\n[Go to Organizations](/organizations)",
+                        true, 0, 0L);
+            }
+            if (asksAdmin) {
+                long total = employeeRepository.countByRole("ADMIN");
+                return new ChatResponse(
+                        "There " + (total == 1 ? "is " : "are ") + total
+                                + " admin" + (total == 1 ? "" : "s")
+                                + " across all organizations.\n\n[Go to Organizations](/organizations)",
+                        true, 0, 0L);
+            }
+        }
+
+        // ADMIN: org-scoped counts
+        if (orgId == null) {
+            return null; // fall through to RAG if we can't determine the org
+        }
+
+        if (asksEmployee) {
+            long total = employeeRepository.countByOrganizationIdAndRoleIgnoreCase(orgId, "EMPLOYEE");
+            return new ChatResponse(
+                    "Your organization has " + total
+                            + " employee" + (total == 1 ? "" : "s")
+                            + ".\n\n[Go to Employees](/employees)",
+                    true, 0, 0L);
+        }
+        if (asksAdmin) {
+            long total = employeeRepository.countByOrganizationIdAndRoleIgnoreCase(orgId, "ADMIN");
+            return new ChatResponse(
+                    "Your organization has " + total
+                            + " admin" + (total == 1 ? "" : "s")
+                            + ".\n\n[Go to Administrators](/admins)",
+                    true, 0, 0L);
+        }
+
+        return null;
     }
 
     private String normalizeRole(String role) {

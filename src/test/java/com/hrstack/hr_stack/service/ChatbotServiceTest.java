@@ -3,7 +3,9 @@ package com.hrstack.hr_stack.service;
 import com.hrstack.hr_stack.dto.ChatbotDtos.ChatMessage;
 import com.hrstack.hr_stack.dto.ChatbotDtos.ChatRequest;
 import com.hrstack.hr_stack.dto.ChatbotDtos.ChatResponse;
+import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.KnowledgeChunkRepository;
+import com.hrstack.hr_stack.repository.OrganizationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -29,15 +32,29 @@ class ChatbotServiceTest {
     @Mock
     private KnowledgeChunkRepository chunkRepository;
 
+    @Mock
+    private EmployeeRepository employeeRepository;
+
+    @Mock
+    private OrganizationRepository organizationRepository;
+
     private ChatbotService chatbotService;
+
+    private final UUID ORG_ID = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
-        chatbotService = new ChatbotService(embeddingService, chatService, chunkRepository);
+        chatbotService = new ChatbotService(
+                embeddingService, chatService, chunkRepository,
+                employeeRepository, organizationRepository);
         ReflectionTestUtils.setField(chatbotService, "threshold", 0.70);
         ReflectionTestUtils.setField(chatbotService, "topK", 3);
         ReflectionTestUtils.setField(chatbotService, "maxHistory", 10);
     }
+
+    // ============================================================
+    // Existing RAG tests (unchanged behavior)
+    // ============================================================
 
     @Test
     void ask_whenHighSimilarity_callsGeminiAndReturnsRelevantAnswer() {
@@ -190,5 +207,93 @@ class ChatbotServiceTest {
 
         assertTrue(response.relevant());
         verify(chatService).generateAnswer(eq(question), anyList(), anyList(), isNull(), eq("ADMIN"));
+    }
+
+    // ============================================================
+    // TASK 087 — Live counts (no RAG, no Gemini)
+    // ============================================================
+
+    @Test
+    void admin_asksEmployeeCount_answersFromDbWithLink() {
+        when(employeeRepository.countByOrganizationIdAndRoleIgnoreCase(ORG_ID, "EMPLOYEE"))
+                .thenReturn(5L);
+
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest("how many employees do we have", List.of(), null),
+                "ADMIN", ORG_ID);
+
+        assertTrue(response.relevant());
+        assertTrue(response.answer().contains("5 employees"));
+        assertTrue(response.answer().contains("/employees"));
+        verifyNoInteractions(chatService);
+        verifyNoInteractions(embeddingService);
+    }
+
+    @Test
+    void admin_asksAdminCount_answersFromDbWithLink() {
+        when(employeeRepository.countByOrganizationIdAndRoleIgnoreCase(ORG_ID, "ADMIN"))
+                .thenReturn(2L);
+
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest("how many admins are there", List.of(), null),
+                "ADMIN", ORG_ID);
+
+        assertTrue(response.relevant());
+        assertTrue(response.answer().contains("2 admins"));
+        assertTrue(response.answer().contains("/admins"));
+        verifyNoInteractions(chatService);
+    }
+
+    @Test
+    void employee_asksEmployeeCount_isRefused() {
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest("how many employees are there", List.of(), null),
+                "EMPLOYEE", ORG_ID);
+
+        assertTrue(response.relevant());
+        assertTrue(response.answer().contains("EMPLOYEE"));
+        assertTrue(response.answer().contains("cannot view"));
+        verifyNoInteractions(chatService);
+        verifyNoInteractions(employeeRepository);
+    }
+
+    @Test
+    void systemAdmin_asksEmployeeCount_getsPlatformTotal() {
+        when(employeeRepository.countByRole("EMPLOYEE")).thenReturn(25L);
+
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest("how many employees", List.of(), null),
+                "SYSTEM_ADMIN", null);
+
+        assertTrue(response.relevant());
+        assertTrue(response.answer().contains("25 employees"));
+        assertTrue(response.answer().contains("all organizations"));
+        verifyNoInteractions(chatService);
+    }
+
+    @Test
+    void systemAdmin_asksOrganizationCount_getsTotal() {
+        when(organizationRepository.count()).thenReturn(3L);
+
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest("how many companies do we have", List.of(), null),
+                "SYSTEM_ADMIN", null);
+
+        assertTrue(response.relevant());
+        assertTrue(response.answer().contains("3 organizations"));
+        assertTrue(response.answer().contains("/organizations"));
+        verifyNoInteractions(chatService);
+    }
+
+    @Test
+    void admin_asksOrganizationCount_isRefused() {
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest("how many organizations", List.of(), null),
+                "ADMIN", ORG_ID);
+
+        assertTrue(response.relevant());
+        assertTrue(response.answer().contains("ADMIN"));
+        assertTrue(response.answer().contains("cannot view"));
+        verifyNoInteractions(chatService);
     }
 }
