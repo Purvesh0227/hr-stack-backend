@@ -40,9 +40,6 @@ class ChatbotControllerTest {
     @MockitoBean
     private ChatbotRateLimiter rateLimiter;
 
-    // Filters picked up by the @WebMvcTest slice need their dependencies mocked:
-    // JwtAuthenticationFilter -> JwtService, EmployeeRepository
-    // OrgStatusFilter -> OrganizationRepository
     @MockitoBean
     private JwtService jwtService;
 
@@ -63,7 +60,7 @@ class ChatbotControllerTest {
     void ask_validRequest_returns200AndAnswer() throws Exception {
         when(rateLimiter.consumeCredit(anyString())).thenReturn(4);
         when(rateLimiter.getResetsAt(anyString())).thenReturn(0L);
-        when(chatbotService.ask(any(), anyString()))
+        when(chatbotService.ask(any(), anyString(), any()))
                 .thenReturn(new ChatResponse("The attendance OTP is valid for 5 minutes.", true, 0, 0L));
 
         mockMvc.perform(post("/employee/chatbot/ask")
@@ -81,7 +78,7 @@ class ChatbotControllerTest {
     void ask_irrelevantAnswer_returnsRelevantFalse() throws Exception {
         when(rateLimiter.consumeCredit(anyString())).thenReturn(3);
         when(rateLimiter.getResetsAt(anyString())).thenReturn(0L);
-        when(chatbotService.ask(any(), anyString()))
+        when(chatbotService.ask(any(), anyString(), any()))
                 .thenReturn(new ChatResponse(
                         "This question is irrelevant to HRStack; I cannot answer it.", false, 0, 0L));
 
@@ -127,7 +124,7 @@ class ChatbotControllerTest {
     void ask_employeeRoleIsPassedToService() throws Exception {
         when(rateLimiter.consumeCredit(anyString())).thenReturn(2);
         when(rateLimiter.getResetsAt(anyString())).thenReturn(0L);
-        when(chatbotService.ask(any(), anyString()))
+        when(chatbotService.ask(any(), anyString(), any()))
                 .thenReturn(new ChatResponse(
                         "This question is irrelevant to HRStack; I cannot answer it.", false, 0, 0L));
 

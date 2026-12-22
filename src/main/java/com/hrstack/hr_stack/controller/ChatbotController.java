@@ -2,6 +2,8 @@ package com.hrstack.hr_stack.controller;
 
 import com.hrstack.hr_stack.dto.ChatbotDtos.ChatRequest;
 import com.hrstack.hr_stack.dto.ChatbotDtos.ChatResponse;
+import com.hrstack.hr_stack.entity.Employee;
+import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.security.ChatbotRateLimiter;
 import com.hrstack.hr_stack.service.ChatbotService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -12,6 +14,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.UUID;
+
 @RestController
 @RequestMapping("/employee/chatbot")
 @Tag(name = "Chatbot")
@@ -20,11 +24,14 @@ public class ChatbotController {
 
     private final ChatbotService chatbotService;
     private final ChatbotRateLimiter rateLimiter;
+    private final EmployeeRepository employeeRepository;
 
     public ChatbotController(ChatbotService chatbotService,
-                             ChatbotRateLimiter rateLimiter) {
+                             ChatbotRateLimiter rateLimiter,
+                             EmployeeRepository employeeRepository) {
         this.chatbotService = chatbotService;
         this.rateLimiter = rateLimiter;
+        this.employeeRepository = employeeRepository;
     }
 
     @PostMapping("/ask")
@@ -39,8 +46,9 @@ public class ChatbotController {
         long resetsAt = rateLimiter.getResetsAt(userKey);
 
         String role = extractRole(authentication);
+        UUID orgId = resolveOrgId(authentication);
 
-        ChatResponse response = chatbotService.ask(request, role);
+        ChatResponse response = chatbotService.ask(request, role, orgId);
 
         ChatResponse withCredits = new ChatResponse(
                 response.answer(),
@@ -78,6 +86,19 @@ public class ChatbotController {
             }
         }
         return "EMPLOYEE";
+    }
+
+    private UUID resolveOrgId(Authentication authentication) {
+        if (authentication == null || authentication.getName() == null) {
+            return null;
+        }
+        try {
+            return employeeRepository.findByEmailIgnoreCase(authentication.getName())
+                    .map(Employee::getOrganizationId)
+                    .orElse(null);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     public record CreditsResponse(int remainingCredits, int maxCredits, long windowSeconds, long resetsAt) {}
