@@ -37,6 +37,19 @@ public class GeminiChatService {
             If the question clearly names a different feature, answer that feature instead.
             If CURRENT PAGE is "unknown", ignore page context.
 
+            Role context:
+            The user's ROLE is provided in the user message (ADMIN, EMPLOYEE, or SYSTEM_ADMIN).
+            If the question asks how to do something the user's ROLE cannot do, do NOT give the steps.
+            Instead answer in this order:
+            1. Say clearly that this action is not available for their role, naming the role.
+               For example: "Your role (ADMIN) cannot approve companies."
+            2. Say which role can do it, if the reference materials indicate one.
+               For example: "Approving, rejecting, suspending, or activating a company is handled by a SYSTEM_ADMIN."
+            3. Do not include any of the steps for the disallowed action.
+            4. Do not include a navigation link to a page the user's role cannot use.
+            Never show the procedure first and add a "please note you cannot" after it. Refuse first, do not show the procedure at all.
+            If the reference materials do not clearly state that the role is disallowed, answer normally for the role.
+
             Navigation links:
             If the reference materials include a "Path:" line, include a clickable link in your answer
             using exact markdown link syntax: [Go to <Short Page Name>](<path>)
@@ -50,6 +63,7 @@ public class GeminiChatService {
             - Place the link at the END of the answer on its own line.
             - Include at most one link per answer.
             - Do not wrap the link in backticks or code formatting.
+            - If you are refusing an action because of the user's role, do not include a navigation link.
             """;
 
     private final RestClient restClient;
@@ -69,7 +83,8 @@ public class GeminiChatService {
     public String generateAnswer(String question,
                                  List<String> chunks,
                                  List<ChatMessage> history,
-                                 String currentPage) {
+                                 String currentPage,
+                                 String role) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("GEMINI_API_KEY is not configured");
         }
@@ -81,21 +96,24 @@ public class GeminiChatService {
         // Prior turns
         if (history != null) {
             for (ChatMessage m : history) {
-                String role = "model".equalsIgnoreCase(m.role()) ? "model" : "user";
+                String roleType = "model".equalsIgnoreCase(m.role()) ? "model" : "user";
                 contents.add(Map.of(
-                        "role", role,
+                        "role", roleType,
                         "parts", List.of(Map.of("text", m.content()))
                 ));
             }
         }
 
-        // Current user turn with reference materials + page context + question
         String referenceBlock = String.join("\n---\n", chunks);
         String page = (currentPage == null || currentPage.isBlank())
                 ? "unknown"
                 : currentPage.trim();
+        String safeRole = (role == null || role.isBlank())
+                ? "EMPLOYEE"
+                : role.trim().toUpperCase();
 
         String userText = "CURRENT PAGE:\n" + page
+                + "\n\nUSER ROLE:\n" + safeRole
                 + "\n\nREFERENCE MATERIALS:\n" + referenceBlock
                 + "\n\nQUESTION:\n" + question;
 

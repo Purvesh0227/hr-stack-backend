@@ -22,6 +22,9 @@ public class KnowledgeChunk {
     @Column(name = "created_at", nullable = false)
     private Long createdAt;
 
+    @Column(nullable = false, columnDefinition = "TEXT")
+    private String roles;
+
     public Long getId() {
         return id;
     }
@@ -60,5 +63,13 @@ public class KnowledgeChunk {
 
     public void setCreatedAt(Long createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getRoles() {
+        return roles;
+    }
+
+    public void setRoles(String roles) {
+        this.roles = roles;
     }
 }

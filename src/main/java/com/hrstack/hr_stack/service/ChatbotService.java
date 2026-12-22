@@ -20,6 +20,8 @@ public class ChatbotService {
     public static final String IRRELEVANT_MESSAGE =
             "This question is irrelevant to HRStack; I cannot answer it.";
 
+    private static final String DEFAULT_ROLE = "EMPLOYEE";
+
     private final GeminiEmbeddingService embeddingService;
     private final GeminiChatService chatService;
     private final KnowledgeChunkRepository chunkRepository;
@@ -42,6 +44,11 @@ public class ChatbotService {
     }
 
     public ChatResponse ask(ChatRequest request) {
+        return ask(request, DEFAULT_ROLE);
+    }
+
+    public ChatResponse ask(ChatRequest request, String role) {
+        String safeRole = normalizeRole(role);
         String question = request.question().trim();
         String currentPage = request.currentPage();
 
@@ -72,11 +79,11 @@ public class ChatbotService {
             }
         }
 
-        log.info("Question='{}' page='{}' retrievalQuery='{}'",
-                question, currentPage, retrievalQuery);
+        log.info("Question='{}' page='{}' role='{}' retrievalQuery='{}'",
+                question, currentPage, safeRole, retrievalQuery);
 
         String questionVector = embeddingService.embedAsVectorString(retrievalQuery);
-        List<Object[]> rows = chunkRepository.findTopKSimilar(questionVector, topK);
+        List<Object[]> rows = chunkRepository.findTopKSimilar(questionVector, topK, safeRole);
 
         for (Object[] row : rows) {
             String preview = ((String) row[1]);
@@ -85,7 +92,7 @@ public class ChatbotService {
         }
 
         if (rows.isEmpty()) {
-            log.warn("Knowledge base returned no rows — is it seeded?");
+            log.warn("Knowledge base returned no rows for role {} — is it seeded?", safeRole);
             return new ChatResponse(IRRELEVANT_MESSAGE, false);
         }
 
@@ -107,10 +114,20 @@ public class ChatbotService {
         }
 
         List<ChatMessage> history = sanitizeHistory(request.history());
-        String answer = chatService.generateAnswer(question, chunks, history, currentPage);
+        String answer = chatService.generateAnswer(question, chunks, history, currentPage, safeRole);
 
         boolean relevant = !IRRELEVANT_MESSAGE.equals(answer);
         return new ChatResponse(answer, relevant);
+    }
+
+    private String normalizeRole(String role) {
+        if (role == null || role.isBlank()) return DEFAULT_ROLE;
+        String r = role.trim().toUpperCase();
+        if (r.startsWith("ROLE_")) r = r.substring(5);
+        if (!r.equals("ADMIN") && !r.equals("EMPLOYEE") && !r.equals("SYSTEM_ADMIN")) {
+            return DEFAULT_ROLE;
+        }
+        return r;
     }
 
     private List<ChatMessage> sanitizeHistory(List<ChatMessage> history) {

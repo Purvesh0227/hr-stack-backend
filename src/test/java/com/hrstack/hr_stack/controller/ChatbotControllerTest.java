@@ -13,6 +13,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -42,7 +43,7 @@ class ChatbotControllerTest {
     @Test
     @WithMockUser(username = "admin@example.com", roles = "ADMIN")
     void ask_validRequest_returns200AndAnswer() throws Exception {
-        when(chatbotService.ask(any()))
+        when(chatbotService.ask(any(), anyString()))
                 .thenReturn(new ChatResponse("The attendance OTP is valid for 5 minutes.", true));
 
         mockMvc.perform(post("/employee/chatbot/ask")
@@ -57,7 +58,7 @@ class ChatbotControllerTest {
     @Test
     @WithMockUser(username = "admin@example.com", roles = "ADMIN")
     void ask_irrelevantAnswer_returnsRelevantFalse() throws Exception {
-        when(chatbotService.ask(any()))
+        when(chatbotService.ask(any(), anyString()))
                 .thenReturn(new ChatResponse(
                         "This question is irrelevant to HRStack; I cannot answer it.", false));
 
@@ -95,5 +96,20 @@ class ChatbotControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("How long is the attendance OTP valid?")))
                 .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    @WithMockUser(username = "emp@example.com", roles = "EMPLOYEE")
+    void ask_employeeRoleIsPassedToService() throws Exception {
+        when(chatbotService.ask(any(), anyString()))
+                .thenReturn(new ChatResponse(
+                        "This question is irrelevant to HRStack; I cannot answer it.", false));
+
+        mockMvc.perform(post("/employee/chatbot/ask")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("how to invite an admin")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.relevant").value(false));
     }
 }

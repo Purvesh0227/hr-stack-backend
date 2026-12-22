@@ -1,4 +1,5 @@
 ## What is HRStack
+Roles: ADMIN,EMPLOYEE
 HRStack is a multi-organization employee management web application.
 Company administrators manage people, attendance, payroll, announcements, app releases, and support tickets.
 Employees view their own profile, mark attendance, read announcements, access salary slips, and get support.
@@ -7,6 +8,7 @@ HRStack supports three roles: SYSTEM_ADMIN, ADMIN, and EMPLOYEE. Each role has i
 The backend is the final authority for access, eligibility, approvals, and salary math; the frontend hides or disables actions the user cannot perform.
 
 ## User Roles
+Roles: ADMIN,EMPLOYEE
 There are three roles: SYSTEM_ADMIN, ADMIN, and EMPLOYEE.
 SYSTEM_ADMIN is the platform operator. It manages company accounts and onboarding approval. It can view all companies, approve, reject, suspend, or activate them, and manage organization documents and audit logs. It cannot submit or list company support tickets.
 ADMIN is the company-level administrator. It manages employee records, invites employees and other admins, runs attendance (OTP and QR), manages salary structures and salary slips, announcements, app releases, support tickets, and organization settings.
@@ -16,6 +18,7 @@ A role cannot perform actions outside its permissions even if the UI is bypassed
 
 ## How to Self Register a Company
 Path: /register-org
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the /register-org page.
 2. Enter company name, owner name, and owner email.
@@ -24,14 +27,15 @@ Steps:
 5. Upload the Udyam and Shop Act document files (PDF, JPG, or PNG, up to 2 MB each).
 6. Submit the form.
 7. The owner sees an "Awaiting approval" message.
-8. The System Admin reviews the company in the Companies directory and approves, rejects, suspends, or activates it.
    Rules:
 - Organization statuses are PENDING_APPROVAL, ACTIVE, SUSPENDED, and REJECTED.
 - A rejected or suspended company shows a status screen with the reason to its users.
 - When the company is approved, the owner can log in and use company features.
+- Company approval is handled by a SYSTEM_ADMIN; owners cannot approve their own company.
 
 ## How to Invite an Employee
 Path: /employees
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN.
 2. Open the Employees page from the sidebar (/employees).
@@ -48,6 +52,7 @@ Steps:
 
 ## How to Invite an Admin
 Path: /admins
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN.
 2. Open the Administrators page from the sidebar (/admins).
@@ -63,6 +68,7 @@ Steps:
 
 ## How to Log In and Use Two-Factor Authentication
 Path: /settings
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the login page and enter email and password.
 2. If the backend requires MFA, enter the six-digit OTP sent to the masked email address.
@@ -77,6 +83,7 @@ Steps:
 
 ## How to Recover a Forgotten Password
 Path: /forgot-password
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the /forgot-password page.
 2. Enter the account email and request the six-digit OTP.
@@ -91,6 +98,7 @@ Steps:
 
 ## How to Generate an Attendance OTP
 Path: /attendance
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the Attendance page (/attendance).
 2. Click "Initiate Attendance".
@@ -105,6 +113,7 @@ Steps:
 
 ## How to Mark Attendance with an OTP
 Path: /attendance
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Attendance page (/attendance).
 2. Click "Mark Attendance".
@@ -117,6 +126,7 @@ Steps:
 
 ## How to Start a QR Attendance Session
 Path: /attendance
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the Attendance page (/attendance).
 2. Click "Initiate Attendance".
@@ -134,6 +144,7 @@ Steps:
 
 ## How to Scan a QR to Mark Attendance
 Path: /attendance/scan
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open /attendance/scan while signed in.
 2. Review the confirmation screen.
@@ -145,6 +156,7 @@ Steps:
 
 ## How to View Attendance Records
 Path: /attendance
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Attendance page (/attendance).
 2. Employees see their own records by default.
@@ -158,6 +170,7 @@ Steps:
 
 ## How to Create or Update a Salary Structure
 Path: /finance
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the Finance page (/finance).
 2. Click "Create Salary Structure".
@@ -171,6 +184,7 @@ Steps:
 
 ## How to Generate a Salary Slip
 Path: /finance
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the Finance page (/finance).
 2. Click "Generate Salary Slip".
@@ -183,6 +197,7 @@ Steps:
 
 ## How to View and Download a Salary Slip
 Path: /finance
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Finance page (/finance).
 2. Admins click "All Salary Slips" to see company slips, or "My Salary Slip" for their own.
@@ -195,6 +210,7 @@ Steps:
 
 ## How to Replace a Salary Slip
 Path: /finance
+Roles: ADMIN
 Steps:
 1. Open the Finance page (/finance) as an ADMIN.
 2. Find a slip where the Replace button is enabled (the backend marks a slip as replaceable).
@@ -206,6 +222,7 @@ Steps:
 
 ## How to Upload Employee Documents
 Path: /settings
+Roles: EMPLOYEE
 Steps:
 1. Log in as an EMPLOYEE.
 2. If the account is pending verification, the dashboard shows a banner to upload required documents.
@@ -222,6 +239,7 @@ Steps:
 
 ## How to Create an Announcement
 Path: /announcements
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the Announcements page (/announcements).
 2. Click "New Announcement".
@@ -237,6 +255,7 @@ Steps:
 
 ## How to Edit or Delete an Announcement
 Path: /announcements
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the Announcements page (/announcements).
 2. On the announcement card, click the edit icon to change it, or the delete icon to remove it.
@@ -247,6 +266,7 @@ Steps:
 
 ## How to View Announcements
 Path: /announcements
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Announcements page (/announcements).
 2. Use the type filter to narrow results.
@@ -258,6 +278,7 @@ Steps:
 
 ## How to Add or Manage App Releases
 Path: /app-releases
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the App Releases page (/app-releases).
 2. Add a release with version, notes, date, platform (Android or Windows), and status.
@@ -272,6 +293,7 @@ Steps:
 
 ## How to Submit a Support Ticket
 Path: /support
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the /support page while signed in as a company admin or employee.
 2. Enter the subject, message, and priority (LOW, MEDIUM, HIGH, or URGENT).
@@ -283,6 +305,7 @@ Steps:
 
 ## How to Manage Support Tickets
 Path: /support-tickets
+Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the Support Tickets page (/support-tickets).
 2. Filter tickets by status.
@@ -294,6 +317,7 @@ Steps:
 
 ## How to View Your Profile
 Path: /settings
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Settings page from the sidebar (/settings).
 2. The Profile section shows your name, email, mobile number, role, and profile photo.
@@ -304,6 +328,7 @@ Steps:
 
 ## How to Update Your Profile and Profile Photo
 Path: /settings
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Settings page from the sidebar (/settings).
 2. In the Profile section, edit your first name, last name, and mobile.
@@ -317,6 +342,7 @@ Steps:
 
 ## How to Change Your Password
 Path: /settings
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Settings page (/settings).
 2. In the Password & Security section, open Change Password.
@@ -327,6 +353,7 @@ Steps:
 
 ## How to Enable or Disable Two-Factor Authentication
 Path: /settings
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Settings page (/settings).
 2. In the Password & Security section, open Two-Factor Authentication.
@@ -338,6 +365,7 @@ Steps:
 
 ## How to Enable Push Notifications
 Path: /settings
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the Settings page (/settings).
 2. Open Notification settings.
@@ -348,6 +376,7 @@ Steps:
 
 ## How to Approve, Reject, Suspend, or Activate a Company
 Path: /organizations
+Roles: SYSTEM_ADMIN
 Steps:
 1. Log in as a SYSTEM_ADMIN.
 2. Open the Companies directory (/organizations).
@@ -364,6 +393,7 @@ Steps:
 
 ## How to Use Global Search
 Path: /
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Press Ctrl+K or Cmd+K to open global search.
 2. Type a page name or keyword.
@@ -373,6 +403,7 @@ Steps:
 
 ## How to Use the Notification Center
 Path: /
+Roles: ADMIN,EMPLOYEE
 Steps:
 1. Open the notification center from the navbar bell.
 2. Use the unread, read, or all filters.
@@ -383,6 +414,7 @@ Steps:
 - Push notifications can be enabled per browser.
 
 ## Chatbot Boundaries
+Roles: ADMIN,EMPLOYEE
 Never ask a user to send a password, OTP, reset or invitation token, identity-document number, private attachment, or bearer token.
 Do not claim to know a person's live attendance, salary, profile, invitation, ticket, organization status, or documents.
 Do not say an action was completed; explain which page or action the user can use.

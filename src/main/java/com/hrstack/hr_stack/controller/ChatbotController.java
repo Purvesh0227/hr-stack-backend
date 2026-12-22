@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -34,7 +35,27 @@ public class ChatbotController {
         String userKey = authentication.getName().toLowerCase();
         rateLimiter.checkAllowed(userKey);
 
-        ChatResponse response = chatbotService.ask(request);
+        String role = extractRole(authentication);
+
+        ChatResponse response = chatbotService.ask(request, role);
         return ResponseEntity.ok(response);
+    }
+
+    private String extractRole(Authentication authentication) {
+        if (authentication == null || authentication.getAuthorities() == null) {
+            return "EMPLOYEE";
+        }
+        for (GrantedAuthority authority : authentication.getAuthorities()) {
+            String a = authority.getAuthority();
+            if (a == null) continue;
+            String upper = a.toUpperCase();
+            if (upper.startsWith("ROLE_")) {
+                String role = upper.substring(5);
+                if (role.equals("ADMIN") || role.equals("EMPLOYEE") || role.equals("SYSTEM_ADMIN")) {
+                    return role;
+                }
+            }
+        }
+        return "EMPLOYEE";
     }
 }
