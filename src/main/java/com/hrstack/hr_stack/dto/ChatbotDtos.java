@@ -19,13 +19,24 @@ public final class ChatbotDtos {
             @Size(max = 1000, message = "Question is too long")
             String question,
             List<ChatMessage> history,
-            String currentPage
-    ) {}
+            String currentPage,
+            Boolean supportIntent
+    ) {
+        /** 3-arg convenience constructor — existing tests/callers use this. */
+        public ChatRequest(String question, List<ChatMessage> history, String currentPage) {
+            this(question, history, currentPage, null);
+        }
+    }
 
     public record ChatResponse(
             String answer,
             boolean relevant,
             int remainingCredits,
-            long resetsAt
-    ) {}
+            long resetsAt,
+            String template
+    ) {
+        public ChatResponse(String answer, boolean relevant, int remainingCredits, long resetsAt) {
+            this(answer, relevant, remainingCredits, resetsAt, null);
+        }
+    }
 }

@@ -41,7 +41,6 @@ public class ChatbotController {
 
         String userKey = authentication.getName().toLowerCase();
 
-        // Consume one credit; throws BadRequestException when credits are exhausted.
         int remainingCredits = rateLimiter.consumeCredit(userKey);
         long resetsAt = rateLimiter.getResetsAt(userKey);
 
@@ -54,7 +53,8 @@ public class ChatbotController {
                 response.answer(),
                 response.relevant(),
                 remainingCredits,
-                resetsAt
+                resetsAt,
+                response.template()
         );
         return ResponseEntity.ok(withCredits);
     }

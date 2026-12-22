@@ -6,6 +6,7 @@ import com.hrstack.hr_stack.dto.ChatbotDtos.ChatResponse;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.KnowledgeChunkRepository;
 import com.hrstack.hr_stack.repository.OrganizationRepository;
+import com.hrstack.hr_stack.service.GeminiChatService.SupportTicketDraft;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -295,5 +296,79 @@ class ChatbotServiceTest {
         assertTrue(response.answer().contains("ADMIN"));
         assertTrue(response.answer().contains("cannot view"));
         verifyNoInteractions(chatService);
+    }
+
+    // ============================================================
+    // TASK 086 — Support ticket template (Gemini-refined)
+    // ============================================================
+
+    @Test
+    void supportIntent_buildsTicketTemplate_fromGeminiDraft() {
+        String question = "my salary slip for November is missing";
+
+        when(chatService.generateSupportTicket(question))
+                .thenReturn(new SupportTicketDraft(
+                        "Salary slip missing from Finance page",
+                        "HIGH",
+                        "I am unable to find my salary slip in the Finance section. "
+                                + "I expected to see my November 2026 slip but it is not showing. "
+                                + "Please check whether the slip was generated for my account."
+                ));
+
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest(question, List.of(), null, true),
+                "EMPLOYEE", ORG_ID);
+
+        assertTrue(response.relevant());
+        assertNotNull(response.template());
+        assertTrue(response.template().contains("Subject: Salary slip missing from Finance page"));
+        assertTrue(response.template().contains("Priority: HIGH"));
+        assertTrue(response.template().contains("Message:"));
+        assertTrue(response.template().contains("unable to find my salary slip"));
+
+        // Gemini chat service WAS called for the draft — but NOT for the RAG answer
+        verify(chatService).generateSupportTicket(question);
+        verify(chatService, never()).generateAnswer(anyString(), anyList(), anyList(), any(), anyString());
+        verifyNoInteractions(embeddingService);
+    }
+
+    @Test
+    void supportIntent_fallsBackWhenGeminiDraftFails() {
+        String question = "my salary slip is missing";
+
+        when(chatService.generateSupportTicket(question))
+                .thenThrow(new RuntimeException("Gemini failed"));
+
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest(question, List.of(), null, true),
+                "EMPLOYEE", ORG_ID);
+
+        assertTrue(response.relevant());
+        assertNotNull(response.template());
+        assertTrue(response.template().contains("Subject: Support request: my salary slip is missing"));
+        assertTrue(response.template().contains("Priority: HIGH"));
+        assertTrue(response.template().contains("Message:"));
+        assertTrue(response.template().contains("Please look into this"));
+
+        verify(chatService).generateSupportTicket(question);
+        verifyNoInteractions(embeddingService);
+    }
+
+    @Test
+    void supportIntent_withHowToQuestion_fallsThroughToRag() {
+        when(embeddingService.embedAsVectorString(anyString())).thenReturn("[0.1,0.2,0.3]");
+        when(chunkRepository.findTopKSimilar(any(), eq(3), eq("EMPLOYEE")))
+                .thenReturn(List.<Object[]>of(new Object[]{7L, "chunk", "knowledge/knowledge.md", 0.95}));
+        when(chatService.generateAnswer(anyString(), anyList(), anyList(), any(), eq("EMPLOYEE")))
+                .thenReturn("To submit a support ticket, open /support...");
+
+        ChatResponse response = chatbotService.ask(
+                new ChatRequest("how to submit a support ticket", List.of(), null, true),
+                "EMPLOYEE", ORG_ID);
+
+        assertTrue(response.relevant());
+        assertNull(response.template());
+        verify(chatService).generateAnswer(anyString(), anyList(), anyList(), any(), eq("EMPLOYEE"));
+        verify(chatService, never()).generateSupportTicket(anyString());
     }
 }

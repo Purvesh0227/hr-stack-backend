@@ -6,6 +6,7 @@ import com.hrstack.hr_stack.dto.ChatbotDtos.ChatResponse;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.KnowledgeChunkRepository;
 import com.hrstack.hr_stack.repository.OrganizationRepository;
+import com.hrstack.hr_stack.service.GeminiChatService.SupportTicketDraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -78,7 +79,16 @@ public class ChatbotService {
                 return new ChatResponse(
                         "You are currently on the " + pageLabel(currentPage)
                                 + " page (" + currentPage + ").",
-                        true, 0, 0L);
+                        true, 0, 0L, null);
+            }
+        }
+
+        // Short-circuit: support-intent flag → build a ticket template from
+        // the user's problem description (TASK 086).
+        if (Boolean.TRUE.equals(request.supportIntent())) {
+            ChatResponse supportTemplate = buildSupportTemplate(question);
+            if (supportTemplate != null) {
+                return supportTemplate;
             }
         }
 
@@ -113,13 +123,13 @@ public class ChatbotService {
 
         if (rows.isEmpty()) {
             log.warn("Knowledge base returned no rows for role {} — is it seeded?", safeRole);
-            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L, null);
         }
 
         double bestSimilarity = toDouble(rows.get(0)[3]);
         if (bestSimilarity < threshold) {
             log.info("Irrelevant question (best similarity {}). Skipping Gemini.", bestSimilarity);
-            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L, null);
         }
 
         List<String> chunks = new ArrayList<>();
@@ -130,14 +140,68 @@ public class ChatbotService {
             }
         }
         if (chunks.isEmpty()) {
-            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L, null);
         }
 
         List<ChatMessage> history = sanitizeHistory(request.history());
         String answer = chatService.generateAnswer(question, chunks, history, currentPage, safeRole);
 
         boolean relevant = !IRRELEVANT_MESSAGE.equals(answer);
-        return new ChatResponse(answer, relevant, 0, 0L);
+        return new ChatResponse(answer, relevant, 0, 0L, null);
+    }
+
+    /**
+     * TASK 086 — when the user is in "support intent" mode, refine their
+     * problem description into a polished ticket via Gemini.
+     * Falls back to a simple echo template if Gemini fails.
+     * Returns null for "how to" questions so they go to normal RAG.
+     */
+    private ChatResponse buildSupportTemplate(String question) {
+        String q = question.toLowerCase().trim();
+
+        // "How to ..." questions are not ticket reports — let RAG answer them.
+        boolean isHowTo = q.startsWith("how to")
+                || q.startsWith("how do")
+                || q.startsWith("how can")
+                || q.startsWith("what is")
+                || q.startsWith("where is");
+        if (isHowTo) {
+            return null;
+        }
+
+        String template;
+
+        try {
+            SupportTicketDraft draft = chatService.generateSupportTicket(question);
+            template = "Subject: " + draft.subject() + "\n"
+                    + "Priority: " + draft.priority() + "\n"
+                    + "Message:\n" + draft.description();
+        } catch (Exception e) {
+            log.warn("Gemini support-ticket generation failed, using fallback: {}", e.getMessage());
+
+            String cleanQuestion = question.replaceAll("\\s+", " ").trim();
+            String subjectBody = cleanQuestion.length() > 80
+                    ? cleanQuestion.substring(0, 80) + "…"
+                    : cleanQuestion;
+            String subject = "Support request: " + subjectBody;
+
+            boolean urgent = q.contains("urgent") || q.contains("not working")
+                    || q.contains("broken") || q.contains("can't")
+                    || q.contains("cannot") || q.contains("error")
+                    || q.contains("failed") || q.contains("down");
+            boolean high = urgent || q.contains("missing") || q.contains("blocked");
+            String priority = urgent ? "URGENT" : (high ? "HIGH" : "MEDIUM");
+
+            template = "Subject: " + subject + "\n"
+                    + "Priority: " + priority + "\n"
+                    + "Message:\n" + cleanQuestion
+                    + "\n\nPlease look into this and let me know the next steps.";
+        }
+
+        return new ChatResponse(
+                "Here is a ticket template you can paste into the support form. "
+                        + "Click Copy, switch to the support tab, and paste it into the Subject, Priority, and Message fields.",
+                true, 0, 0L, template);
     }
 
     /**
@@ -169,21 +233,21 @@ public class ChatbotService {
         if ("EMPLOYEE".equals(role)) {
             return new ChatResponse(
                     "Your role (EMPLOYEE) cannot view employee, admin, or company counts.",
-                    true, 0, 0L);
+                    true, 0, 0L, null);
         }
 
         if (asksOrg) {
             if (!"SYSTEM_ADMIN".equals(role)) {
                 return new ChatResponse(
                         "Your role (" + role + ") cannot view company counts.",
-                        true, 0, 0L);
+                        true, 0, 0L, null);
             }
             long total = organizationRepository.count();
             return new ChatResponse(
                     "There " + (total == 1 ? "is " : "are ") + total
                             + " organization" + (total == 1 ? "" : "s")
                             + " in HRStack.\n\n[Go to Organizations](/organizations)",
-                    true, 0, 0L);
+                    true, 0, 0L, null);
         }
 
         if ("SYSTEM_ADMIN".equals(role)) {
@@ -193,7 +257,7 @@ public class ChatbotService {
                         "There " + (total == 1 ? "is " : "are ") + total
                                 + " employee" + (total == 1 ? "" : "s")
                                 + " across all organizations.\n\n[Go to Organizations](/organizations)",
-                        true, 0, 0L);
+                        true, 0, 0L, null);
             }
             if (asksAdmin) {
                 long total = employeeRepository.countByRole("ADMIN");
@@ -201,7 +265,7 @@ public class ChatbotService {
                         "There " + (total == 1 ? "is " : "are ") + total
                                 + " admin" + (total == 1 ? "" : "s")
                                 + " across all organizations.\n\n[Go to Organizations](/organizations)",
-                        true, 0, 0L);
+                        true, 0, 0L, null);
             }
         }
 
@@ -216,7 +280,7 @@ public class ChatbotService {
                     "Your organization has " + total
                             + " employee" + (total == 1 ? "" : "s")
                             + ".\n\n[Go to Employees](/employees)",
-                    true, 0, 0L);
+                    true, 0, 0L, null);
         }
         if (asksAdmin) {
             long total = employeeRepository.countByOrganizationIdAndRoleIgnoreCase(orgId, "ADMIN");
@@ -224,7 +288,7 @@ public class ChatbotService {
                     "Your organization has " + total
                             + " admin" + (total == 1 ? "" : "s")
                             + ".\n\n[Go to Administrators](/admins)",
-                    true, 0, 0L);
+                    true, 0, 0L, null);
         }
 
         return null;

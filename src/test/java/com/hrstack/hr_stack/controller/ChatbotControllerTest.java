@@ -61,7 +61,8 @@ class ChatbotControllerTest {
         when(rateLimiter.consumeCredit(anyString())).thenReturn(4);
         when(rateLimiter.getResetsAt(anyString())).thenReturn(0L);
         when(chatbotService.ask(any(), anyString(), any()))
-                .thenReturn(new ChatResponse("The attendance OTP is valid for 5 minutes.", true, 0, 0L));
+                .thenReturn(new ChatResponse(
+                        "The attendance OTP is valid for 5 minutes.", true, 0, 0L, null));
 
         mockMvc.perform(post("/employee/chatbot/ask")
                         .with(csrf())
@@ -80,7 +81,8 @@ class ChatbotControllerTest {
         when(rateLimiter.getResetsAt(anyString())).thenReturn(0L);
         when(chatbotService.ask(any(), anyString(), any()))
                 .thenReturn(new ChatResponse(
-                        "This question is irrelevant to HRStack; I cannot answer it.", false, 0, 0L));
+                        "This question is irrelevant to HRStack; I cannot answer it.",
+                        false, 0, 0L, null));
 
         mockMvc.perform(post("/employee/chatbot/ask")
                         .with(csrf())
@@ -89,6 +91,26 @@ class ChatbotControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.relevant").value(false))
                 .andExpect(jsonPath("$.remainingCredits").value(3));
+    }
+
+    @Test
+    @WithMockUser(username = "admin@example.com", roles = "ADMIN")
+    void ask_supportTemplate_returnsTemplateField() throws Exception {
+        when(rateLimiter.consumeCredit(anyString())).thenReturn(2);
+        when(rateLimiter.getResetsAt(anyString())).thenReturn(0L);
+        when(chatbotService.ask(any(), anyString(), any()))
+                .thenReturn(new ChatResponse(
+                        "Here is a ticket template you can paste into the support form.",
+                        true, 0, 0L,
+                        "Subject: Salary slip missing\nPriority: HIGH\nMessage:\nI cannot find my salary slip."));
+
+        mockMvc.perform(post("/employee/chatbot/ask")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("my salary slip is missing")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.template").value(org.hamcrest.Matchers.containsString("Subject: Salary slip missing")))
+                .andExpect(jsonPath("$.template").value(org.hamcrest.Matchers.containsString("Priority: HIGH")));
     }
 
     @Test
@@ -126,7 +148,8 @@ class ChatbotControllerTest {
         when(rateLimiter.getResetsAt(anyString())).thenReturn(0L);
         when(chatbotService.ask(any(), anyString(), any()))
                 .thenReturn(new ChatResponse(
-                        "This question is irrelevant to HRStack; I cannot answer it.", false, 0, 0L));
+                        "This question is irrelevant to HRStack; I cannot answer it.",
+                        false, 0, 0L, null));
 
         mockMvc.perform(post("/employee/chatbot/ask")
                         .with(csrf())
