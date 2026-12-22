@@ -66,6 +66,26 @@ public class GeminiChatService {
             - If you are refusing an action because of the user's role, do not include a navigation link.
             """;
 
+    private static final String SUPPORT_TICKET_PROMPT = """
+            You are drafting a support ticket for HRStack.
+            The user described their issue in a single short message. Rewrite it as a clear,
+            professional ticket description.
+
+            Rules:
+            - Keep the same meaning. Do not invent facts the user did not state.
+            - Write 2 to 4 sentences in a professional, neutral tone.
+            - Mention what the user expected vs. what actually happened when it is implied by their message.
+            - End with a clear request for help.
+            - Do NOT include steps to fix the problem. Do NOT tell the user what to do.
+            - Do NOT include page paths, links, or UI button labels unless the user mentioned them.
+
+            Return EXACTLY in this format (three lines/labels, nothing else):
+            Subject: <a short subject line of 6 to 10 words>
+            Priority: <LOW or MEDIUM or HIGH or URGENT>
+            Description:
+            <the refined description here, 2 to 4 sentences>
+            """;
+
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
 
@@ -174,4 +194,133 @@ public class GeminiChatService {
             throw new RuntimeException("Gemini chat failed", e);
         }
     }
+
+    /**
+     * TASK 086 — draft a support ticket from the user's short problem
+     * description. Returns a refined Subject / Priority / Description.
+     * Throws if Gemini fails — the caller falls back to a simple template.
+     */
+    public SupportTicketDraft generateSupportTicket(String userText) {
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new IllegalStateException("GEMINI_API_KEY is not configured");
+        }
+
+        String url = "/models/" + chatModel + ":generateContent?key=" + apiKey;
+
+        List<Map<String, Object>> contents = new ArrayList<>();
+        contents.add(Map.of(
+                "role", "user",
+                "parts", List.of(Map.of("text",
+                        "USER MESSAGE:\n" + userText))
+        ));
+
+        Map<String, Object> body = Map.of(
+                "systemInstruction", Map.of(
+                        "parts", List.of(Map.of("text", SUPPORT_TICKET_PROMPT))
+                ),
+                "contents", contents,
+                "generationConfig", Map.of(
+                        "temperature", 0.2,
+                        "maxOutputTokens", 400
+                )
+        );
+
+        try {
+            String raw = restClient.post()
+                    .uri(url)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(String.class);
+
+            log.info("Gemini raw support-ticket response: {}", raw);
+
+            JsonNode root = objectMapper.readTree(raw);
+            JsonNode partsNode = root
+                    .path("candidates").path(0)
+                    .path("content").path("parts");
+
+            if (!partsNode.isArray() || partsNode.isEmpty()) {
+                throw new IllegalStateException(
+                        "Gemini support-ticket response has no parts. Raw: " + raw);
+            }
+
+            StringBuilder sb = new StringBuilder();
+            for (JsonNode part : partsNode) {
+                JsonNode t = part.path("text");
+                if (!t.isMissingNode()) {
+                    sb.append(t.asText());
+                }
+            }
+
+            String text = sb.toString().trim();
+            if (text.isBlank()) {
+                throw new IllegalStateException(
+                        "Gemini support-ticket response has no text. Raw: " + raw);
+            }
+
+            return parseSupportTicket(text, userText);
+
+        } catch (Exception e) {
+            log.error("Gemini support-ticket call failed: {}", e.getMessage());
+            throw new RuntimeException("Gemini support-ticket failed", e);
+        }
+    }
+
+    private SupportTicketDraft parseSupportTicket(String text, String fallbackQuestion) {
+        String subject = null;
+        String priority = null;
+        StringBuilder description = new StringBuilder();
+        boolean inDescription = false;
+
+        String[] lines = text.split("\\r?\\n");
+        for (String line : lines) {
+            String trimmed = line.trim();
+            String lower = trimmed.toLowerCase();
+
+            if (!inDescription && lower.startsWith("subject:")) {
+                subject = trimmed.substring(8).trim();
+                continue;
+            }
+            if (!inDescription && lower.startsWith("priority:")) {
+                priority = trimmed.substring(9).trim().toUpperCase();
+                continue;
+            }
+            if (!inDescription && lower.startsWith("description:")) {
+                String rest = trimmed.substring(12).trim();
+                if (!rest.isEmpty()) description.append(rest).append(' ');
+                inDescription = true;
+                continue;
+            }
+            if (inDescription) {
+                if (!trimmed.isEmpty()) {
+                    description.append(trimmed).append(' ');
+                }
+            }
+        }
+
+        // Validate priority
+        if (priority == null
+                || !(priority.equals("LOW") || priority.equals("MEDIUM")
+                || priority.equals("HIGH") || priority.equals("URGENT"))) {
+            priority = "MEDIUM";
+        }
+
+        // Fallbacks if parsing missed something
+        String cleanQuestion = fallbackQuestion.replaceAll("\\s+", " ").trim();
+        if (subject == null || subject.isBlank()) {
+            subject = cleanQuestion.length() > 70
+                    ? cleanQuestion.substring(0, 70) + "…"
+                    : cleanQuestion;
+        }
+
+        String desc = description.toString().trim();
+        if (desc.isBlank()) {
+            desc = cleanQuestion + " Please look into this and let me know the next steps.";
+        }
+
+        return new SupportTicketDraft(subject, priority, desc);
+    }
+
+    public record SupportTicketDraft(String subject, String priority, String description) {}
 }
