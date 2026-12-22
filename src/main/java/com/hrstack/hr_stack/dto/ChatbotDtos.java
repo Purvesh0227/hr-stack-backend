@@ -18,11 +18,14 @@ public final class ChatbotDtos {
             @NotBlank(message = "Question is required")
             @Size(max = 1000, message = "Question is too long")
             String question,
-            List<ChatMessage> history
+            List<ChatMessage> history,
+            String currentPage
     ) {}
 
     public record ChatResponse(
             String answer,
-            boolean relevant
+            boolean relevant,
+            int remainingCredits,
+            long resetsAt
     ) {}
 }

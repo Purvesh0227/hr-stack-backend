@@ -53,6 +53,21 @@ class CrossCompanyIsolationTest {
     @BeforeEach
     void seedTwoCompanies() {
 
+        // Clean up leftover test data from previous runs so the unique
+        // users_mobile_key constraint does not collide on re-runs.
+        employeeRepository.deleteAll(
+                employeeRepository.findAll().stream()
+                        .filter(e -> e.getEmail() != null
+                                && e.getEmail().endsWith("@test.local"))
+                        .toList()
+        );
+        organizationRepository.deleteAll(
+                organizationRepository.findAll().stream()
+                        .filter(o -> o.getName() != null
+                                && o.getName().startsWith("Test Company"))
+                        .toList()
+        );
+
         String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
 
         orgA = new Organization();

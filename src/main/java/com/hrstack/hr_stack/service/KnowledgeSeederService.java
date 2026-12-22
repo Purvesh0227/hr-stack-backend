@@ -1,6 +1,5 @@
 package com.hrstack.hr_stack.service;
 
-import com.hrstack.hr_stack.entity.KnowledgeChunk;
 import com.hrstack.hr_stack.repository.KnowledgeChunkRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +20,9 @@ public class KnowledgeSeederService implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(KnowledgeSeederService.class);
 
     private static final String KNOWLEDGE_FILE = "knowledge/knowledge.md";
+
+    /** Default roles when a section has no "Roles:" line — everyone can see it. */
+    private static final String DEFAULT_ROLES = "ADMIN,EMPLOYEE,SYSTEM_ADMIN";
 
     private final KnowledgeChunkRepository repository;
     private final GeminiEmbeddingService embeddingService;
@@ -47,21 +49,22 @@ public class KnowledgeSeederService implements ApplicationRunner {
             return;
         }
 
-        List<String> chunks = readChunks();
-        if (chunks.isEmpty()) {
+        List<Section> sections = readSections();
+        if (sections.isEmpty()) {
             log.warn("Knowledge file is empty or missing: {}", KNOWLEDGE_FILE);
             return;
         }
 
         int seeded = 0;
-        for (String chunk : chunks) {
+        for (Section section : sections) {
             try {
-                String vector = embeddingService.embedAsVectorString(chunk);
+                String vector = embeddingService.embedAsVectorString(section.text());
                 repository.insertChunk(
-                        chunk,
+                        section.text(),
                         vector,
                         KNOWLEDGE_FILE,
-                        System.currentTimeMillis()
+                        System.currentTimeMillis(),
+                        section.roles()
                 );
                 seeded++;
             } catch (Exception e) {
@@ -69,10 +72,10 @@ public class KnowledgeSeederService implements ApplicationRunner {
             }
         }
 
-        log.info("Seeded {} / {} knowledge chunks.", seeded, chunks.size());
+        log.info("Seeded {} / {} knowledge chunks.", seeded, sections.size());
     }
 
-    private List<String> readChunks() {
+    private List<Section> readSections() {
         try {
             ClassPathResource resource = new ClassPathResource(KNOWLEDGE_FILE);
             String content = new String(resource.getInputStream().readAllBytes(),
@@ -84,15 +87,53 @@ public class KnowledgeSeederService implements ApplicationRunner {
         }
     }
 
-    private List<String> splitByHeading(String content) {
+    private List<Section> splitByHeading(String content) {
         String[] parts = content.split("(?m)^## ");
-        List<String> chunks = new ArrayList<>();
+        List<Section> sections = new ArrayList<>();
         for (String part : parts) {
             String trimmed = part.trim();
-            if (!trimmed.isEmpty()) {
-                chunks.add("## " + trimmed);
+            if (trimmed.isEmpty()) continue;
+
+            String text = "## " + trimmed;
+            String roles = extractRoles(trimmed);
+
+            sections.add(new Section(text, roles));
+        }
+        return sections;
+    }
+
+    /**
+     * Parse a "Roles: ADMIN,SYSTEM_ADMIN" line anywhere in the section.
+     * Normalizes to uppercase, comma-separated, no spaces, deduplicated.
+     * Always includes SYSTEM_ADMIN (platform operator sees everything).
+     */
+    private String extractRoles(String sectionText) {
+        String[] lines = sectionText.split("\\r?\\n");
+        String raw = null;
+        for (String line : lines) {
+            String l = line.trim();
+            if (l.regionMatches(true, 0, "Roles:", 0, 6)) {
+                raw = l.substring(6).trim();
+                break;
             }
         }
-        return chunks;
+
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_ROLES;
+        }
+
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        for (String r : raw.split(",")) {
+            String clean = r.trim().toUpperCase();
+            if (!clean.isEmpty()) {
+                set.add(clean);
+            }
+        }
+        // SYSTEM_ADMIN always sees everything (platform operator).
+        set.add("SYSTEM_ADMIN");
+
+        return String.join(",", set);
     }
+
+    private record Section(String text, String roles) {}
 }

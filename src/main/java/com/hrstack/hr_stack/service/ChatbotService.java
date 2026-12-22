@@ -20,6 +20,8 @@ public class ChatbotService {
     public static final String IRRELEVANT_MESSAGE =
             "This question is irrelevant to HRStack; I cannot answer it.";
 
+    private static final String DEFAULT_ROLE = "EMPLOYEE";
+
     private final GeminiEmbeddingService embeddingService;
     private final GeminiChatService chatService;
     private final KnowledgeChunkRepository chunkRepository;
@@ -42,10 +44,46 @@ public class ChatbotService {
     }
 
     public ChatResponse ask(ChatRequest request) {
-        String question = request.question().trim();
+        return ask(request, DEFAULT_ROLE);
+    }
 
-        String questionVector = embeddingService.embedAsVectorString(question);
-        List<Object[]> rows = chunkRepository.findTopKSimilar(questionVector, topK);
+    public ChatResponse ask(ChatRequest request, String role) {
+        String safeRole = normalizeRole(role);
+        String question = request.question().trim();
+        String currentPage = request.currentPage();
+
+        // Short-circuit: "where am I / which page" style questions answer
+        // directly from the current page without RAG.
+        if (currentPage != null && !currentPage.isBlank()) {
+            String q = question.toLowerCase().trim();
+            boolean asksPage = q.equals("where am i")
+                    || q.contains("which page")
+                    || q.contains("current page")
+                    || q.contains("what page")
+                    || q.contains("on which page");
+            if (asksPage) {
+                return new ChatResponse(
+                        "You are currently on the " + pageLabel(currentPage)
+                                + " page (" + currentPage + ").",
+                        true, 0, 0L);
+            }
+        }
+
+        // Augment the retrieval query with the page name so vague questions
+        // like "how do i do this" retrieve chunks for the current page.
+        String retrievalQuery = question;
+        if (currentPage != null && !currentPage.isBlank()) {
+            String pageKeyword = currentPage.replace("/", " ").trim();
+            if (!pageKeyword.isBlank()) {
+                retrievalQuery = question + " " + pageKeyword;
+            }
+        }
+
+        log.info("Question='{}' page='{}' role='{}' retrievalQuery='{}'",
+                question, currentPage, safeRole, retrievalQuery);
+
+        String questionVector = embeddingService.embedAsVectorString(retrievalQuery);
+        List<Object[]> rows = chunkRepository.findTopKSimilar(questionVector, topK, safeRole);
 
         for (Object[] row : rows) {
             String preview = ((String) row[1]);
@@ -54,20 +92,14 @@ public class ChatbotService {
         }
 
         if (rows.isEmpty()) {
-            log.warn("Knowledge base returned no rows — is it seeded?");
-            return new ChatResponse(IRRELEVANT_MESSAGE, false);
-        }
-
-        for (Object[] row : rows) {
-            log.info("Retrieved chunk id={} source={} sim={} preview={}",
-                    row[0], row[2], row[3],
-                    ((String) row[1]).substring(0, Math.min(60, ((String) row[1]).length())));
+            log.warn("Knowledge base returned no rows for role {} — is it seeded?", safeRole);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
         }
 
         double bestSimilarity = toDouble(rows.get(0)[3]);
         if (bestSimilarity < threshold) {
             log.info("Irrelevant question (best similarity {}). Skipping Gemini.", bestSimilarity);
-            return new ChatResponse(IRRELEVANT_MESSAGE, false);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
         }
 
         List<String> chunks = new ArrayList<>();
@@ -78,14 +110,24 @@ public class ChatbotService {
             }
         }
         if (chunks.isEmpty()) {
-            return new ChatResponse(IRRELEVANT_MESSAGE, false);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
         }
 
         List<ChatMessage> history = sanitizeHistory(request.history());
-        String answer = chatService.generateAnswer(question, chunks, history);
+        String answer = chatService.generateAnswer(question, chunks, history, currentPage, safeRole);
 
         boolean relevant = !IRRELEVANT_MESSAGE.equals(answer);
-        return new ChatResponse(answer, relevant);
+        return new ChatResponse(answer, relevant, 0, 0L);
+    }
+
+    private String normalizeRole(String role) {
+        if (role == null || role.isBlank()) return DEFAULT_ROLE;
+        String r = role.trim().toUpperCase();
+        if (r.startsWith("ROLE_")) r = r.substring(5);
+        if (!r.equals("ADMIN") && !r.equals("EMPLOYEE") && !r.equals("SYSTEM_ADMIN")) {
+            return DEFAULT_ROLE;
+        }
+        return r;
     }
 
     private List<ChatMessage> sanitizeHistory(List<ChatMessage> history) {
@@ -107,5 +149,22 @@ public class ChatbotService {
         if (o == null) return 0.0;
         if (o instanceof Number n) return n.doubleValue();
         return Double.parseDouble(o.toString());
+    }
+
+    private String pageLabel(String path) {
+        String last = path;
+        int idx = path.lastIndexOf('/');
+        if (idx >= 0 && idx < path.length() - 1) {
+            last = path.substring(idx + 1);
+        }
+        String[] words = last.split("[-_/]");
+        StringBuilder sb = new StringBuilder();
+        for (String w : words) {
+            if (w.isBlank()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(w.charAt(0)))
+                    .append(w.substring(1));
+        }
+        return sb.length() > 0 ? sb.toString() : "current";
     }
 }
