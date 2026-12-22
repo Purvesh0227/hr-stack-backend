@@ -15,6 +15,7 @@ Navigation and route guards hide or restrict role-specific screens; the backend 
 A role cannot perform actions outside its permissions even if the UI is bypassed.
 
 ## How to Self Register a Company
+Path: /register-org
 Steps:
 1. Open the /register-org page.
 2. Enter company name, owner name, and owner email.
@@ -30,6 +31,7 @@ Steps:
 - When the company is approved, the owner can log in and use company features.
 
 ## How to Invite an Employee
+Path: /employees
 Steps:
 1. Log in as an ADMIN.
 2. Open the Employees page from the sidebar (/employees).
@@ -45,6 +47,7 @@ Steps:
 - Invitation links are short links and expire after a configured TTL.
 
 ## How to Invite an Admin
+Path: /admins
 Steps:
 1. Log in as an ADMIN.
 2. Open the Administrators page from the sidebar (/admins).
@@ -59,6 +62,7 @@ Steps:
 - Invitation links are short links and expire after a configured TTL.
 
 ## How to Log In and Use Two-Factor Authentication
+Path: /settings
 Steps:
 1. Open the login page and enter email and password.
 2. If the backend requires MFA, enter the six-digit OTP sent to the masked email address.
@@ -72,6 +76,7 @@ Steps:
 - Login attempts are rate-limited to prevent abuse.
 
 ## How to Recover a Forgotten Password
+Path: /forgot-password
 Steps:
 1. Open the /forgot-password page.
 2. Enter the account email and request the six-digit OTP.
@@ -85,6 +90,7 @@ Steps:
 - The reset token is not stored in localStorage; refreshing the page requires a new OTP.
 
 ## How to Generate an Attendance OTP
+Path: /attendance
 Steps:
 1. Log in as an ADMIN and open the Attendance page (/attendance).
 2. Click "Initiate Attendance".
@@ -98,6 +104,7 @@ Steps:
 - Each OTP can be used by multiple employees in the selected department while it is valid.
 
 ## How to Mark Attendance with an OTP
+Path: /attendance
 Steps:
 1. Open the Attendance page (/attendance).
 2. Click "Mark Attendance".
@@ -109,6 +116,7 @@ Steps:
 - If the OTP is wrong or expired, the attendance is not marked and an error is shown.
 
 ## How to Start a QR Attendance Session
+Path: /attendance
 Steps:
 1. Log in as an ADMIN and open the Attendance page (/attendance).
 2. Click "Initiate Attendance".
@@ -125,6 +133,7 @@ Steps:
 - After the session expires or is revoked, the token cannot be used.
 
 ## How to Scan a QR to Mark Attendance
+Path: /attendance/scan
 Steps:
 1. Open /attendance/scan while signed in.
 2. Review the confirmation screen.
@@ -135,6 +144,7 @@ Steps:
 - After the session expires or is revoked, the token cannot be used.
 
 ## How to View Attendance Records
+Path: /attendance
 Steps:
 1. Open the Attendance page (/attendance).
 2. Employees see their own records by default.
@@ -147,6 +157,7 @@ Steps:
 - Search is only meaningful for the admin "All" view.
 
 ## How to Create or Update a Salary Structure
+Path: /finance
 Steps:
 1. Log in as an ADMIN and open the Finance page (/finance).
 2. Click "Create Salary Structure".
@@ -159,6 +170,7 @@ Steps:
 - Creating the structure for an existing employee updates it.
 
 ## How to Generate a Salary Slip
+Path: /finance
 Steps:
 1. Log in as an ADMIN and open the Finance page (/finance).
 2. Click "Generate Salary Slip".
@@ -170,6 +182,7 @@ Steps:
 - A salary slip is generated per employee per month/year.
 
 ## How to View and Download a Salary Slip
+Path: /finance
 Steps:
 1. Open the Finance page (/finance).
 2. Admins click "All Salary Slips" to see company slips, or "My Salary Slip" for their own.
@@ -181,6 +194,7 @@ Steps:
 - Net salary is derived from gross salary and deductions.
 
 ## How to Replace a Salary Slip
+Path: /finance
 Steps:
 1. Open the Finance page (/finance) as an ADMIN.
 2. Find a slip where the Replace button is enabled (the backend marks a slip as replaceable).
@@ -191,6 +205,7 @@ Steps:
 - The Replace button only appears when the backend marks the slip as replaceable.
 
 ## How to Upload Employee Documents
+Path: /settings
 Steps:
 1. Log in as an EMPLOYEE.
 2. If the account is pending verification, the dashboard shows a banner to upload required documents.
@@ -206,6 +221,7 @@ Steps:
 - Verified documents show a verified status; rejected documents show the reason and can be re-uploaded.
 
 ## How to Create an Announcement
+Path: /announcements
 Steps:
 1. Log in as an ADMIN and open the Announcements page (/announcements).
 2. Click "New Announcement".
@@ -220,6 +236,7 @@ Steps:
 - Employees see announcements for their own company only.
 
 ## How to Edit or Delete an Announcement
+Path: /announcements
 Steps:
 1. Log in as an ADMIN and open the Announcements page (/announcements).
 2. On the announcement card, click the edit icon to change it, or the delete icon to remove it.
@@ -229,6 +246,7 @@ Steps:
 - Deleting an announcement removes it from the list.
 
 ## How to View Announcements
+Path: /announcements
 Steps:
 1. Open the Announcements page (/announcements).
 2. Use the type filter to narrow results.
@@ -239,6 +257,7 @@ Steps:
 - New announcements may appear as a popup for employees.
 
 ## How to Add or Manage App Releases
+Path: /app-releases
 Steps:
 1. Log in as an ADMIN and open the App Releases page (/app-releases).
 2. Add a release with version, notes, date, platform (Android or Windows), and status.
@@ -252,6 +271,7 @@ Steps:
 - Platform filters allow showing Android or Windows releases.
 
 ## How to Submit a Support Ticket
+Path: /support
 Steps:
 1. Open the /support page while signed in as a company admin or employee.
 2. Enter the subject, message, and priority (LOW, MEDIUM, HIGH, or URGENT).
@@ -262,6 +282,7 @@ Steps:
 - Employees see their own tickets; admins see all tickets for the company.
 
 ## How to Manage Support Tickets
+Path: /support-tickets
 Steps:
 1. Log in as an ADMIN and open the Support Tickets page (/support-tickets).
 2. Filter tickets by status.
@@ -271,7 +292,18 @@ Steps:
 - Each ticket keeps a status history showing who changed the status and when.
 - Up to three attachments are allowed per ticket, each no larger than 5 MB.
 
+## How to View Your Profile
+Path: /settings
+Steps:
+1. Open the Settings page from the sidebar (/settings).
+2. The Profile section shows your name, email, mobile number, role, and profile photo.
+3. To change any detail, see the "How to Update Your Profile and Profile Photo" section.
+   Rules:
+- All roles can view their own profile.
+- System admin profile data is read-only in the UI.
+
 ## How to Update Your Profile and Profile Photo
+Path: /settings
 Steps:
 1. Open the Settings page from the sidebar (/settings).
 2. In the Profile section, edit your first name, last name, and mobile.
@@ -284,6 +316,7 @@ Steps:
 - System admin profile data is read-only in the UI.
 
 ## How to Change Your Password
+Path: /settings
 Steps:
 1. Open the Settings page (/settings).
 2. In the Password & Security section, open Change Password.
@@ -293,6 +326,7 @@ Steps:
 - The new password must be 8 to 64 characters with uppercase, lowercase, a digit, and a special character.
 
 ## How to Enable or Disable Two-Factor Authentication
+Path: /settings
 Steps:
 1. Open the Settings page (/settings).
 2. In the Password & Security section, open Two-Factor Authentication.
@@ -303,6 +337,7 @@ Steps:
 - System admin MFA is always on and read-only.
 
 ## How to Enable Push Notifications
+Path: /settings
 Steps:
 1. Open the Settings page (/settings).
 2. Open Notification settings.
@@ -312,6 +347,7 @@ Steps:
 - Signed-in sessions poll notifications every 30 seconds when the browser tab is visible.
 
 ## How to Approve, Reject, Suspend, or Activate a Company
+Path: /organizations
 Steps:
 1. Log in as a SYSTEM_ADMIN.
 2. Open the Companies directory (/organizations).
@@ -327,6 +363,7 @@ Steps:
 - Every organization action is recorded in the audit log with the actor and timestamp.
 
 ## How to Use Global Search
+Path: /
 Steps:
 1. Press Ctrl+K or Cmd+K to open global search.
 2. Type a page name or keyword.
@@ -335,6 +372,7 @@ Steps:
 - Global search searches page names and keywords for all roles.
 
 ## How to Use the Notification Center
+Path: /
 Steps:
 1. Open the notification center from the navbar bell.
 2. Use the unread, read, or all filters.

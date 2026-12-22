@@ -36,6 +36,20 @@ public class GeminiChatService {
             assume they mean the feature on the CURRENT PAGE and answer accordingly.
             If the question clearly names a different feature, answer that feature instead.
             If CURRENT PAGE is "unknown", ignore page context.
+
+            Navigation links:
+            If the reference materials include a "Path:" line, include a clickable link in your answer
+            using exact markdown link syntax: [Go to <Short Page Name>](<path>)
+            Rules for links:
+            - Use ONLY paths that appear in the reference materials. Never invent a path.
+            - The path MUST be a relative path starting with a single slash, for example: /employees
+            - NEVER add a domain, protocol, or site name (do not output https://..., http://..., or any website name).
+            - Output the link EXACTLY in this form with NO spaces: [Go to Attendance](/attendance)
+            - There must be no space after "(" and no space before ")".
+            - The link text should be a short page name (e.g. "Go to Attendance", "Go to Finance").
+            - Place the link at the END of the answer on its own line.
+            - Include at most one link per answer.
+            - Do not wrap the link in backticks or code formatting.
             """;
 
     private final RestClient restClient;

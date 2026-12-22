@@ -45,6 +45,23 @@ public class ChatbotService {
         String question = request.question().trim();
         String currentPage = request.currentPage();
 
+        // Short-circuit: "where am I / which page" style questions answer
+        // directly from the current page without RAG.
+        if (currentPage != null && !currentPage.isBlank()) {
+            String q = question.toLowerCase().trim();
+            boolean asksPage = q.equals("where am i")
+                    || q.contains("which page")
+                    || q.contains("current page")
+                    || q.contains("what page")
+                    || q.contains("on which page");
+            if (asksPage) {
+                return new ChatResponse(
+                        "You are currently on the " + pageLabel(currentPage)
+                                + " page (" + currentPage + ").",
+                        true);
+            }
+        }
+
         // Augment the retrieval query with the page name so vague questions
         // like "how do i do this" retrieve chunks for the current page.
         String retrievalQuery = question;
@@ -115,5 +132,22 @@ public class ChatbotService {
         if (o == null) return 0.0;
         if (o instanceof Number n) return n.doubleValue();
         return Double.parseDouble(o.toString());
+    }
+
+    private String pageLabel(String path) {
+        String last = path;
+        int idx = path.lastIndexOf('/');
+        if (idx >= 0 && idx < path.length() - 1) {
+            last = path.substring(idx + 1);
+        }
+        String[] words = last.split("[-_/]");
+        StringBuilder sb = new StringBuilder();
+        for (String w : words) {
+            if (w.isBlank()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(w.charAt(0)))
+                    .append(w.substring(1));
+        }
+        return sb.length() > 0 ? sb.toString() : "current";
     }
 }
