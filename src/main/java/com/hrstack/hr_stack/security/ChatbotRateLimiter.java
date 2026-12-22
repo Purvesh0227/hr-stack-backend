@@ -11,24 +11,75 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Component
 public class ChatbotRateLimiter {
 
-    @Value("${chatbot.rate-limit.max-per-minute:10}")
-    private int maxPerMinute;
+    @Value("${chatbot.credits.max:5}")
+    private int maxCredits;
 
-    private record Window(long minute, AtomicInteger count) {}
+    /** Window length in seconds. Testing: 60. Production: 3600 (1 hour). */
+    @Value("${chatbot.credits.window-seconds:3600}")
+    private long windowSeconds;
 
+    private record Window(long windowStartMs, AtomicInteger count) {}
+
+    /** Per-user credit window. Server-side state — survives page refresh. */
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
 
-    public void checkAllowed(String key) {
-        long minute = System.currentTimeMillis() / 60_000L;
+    public int consumeCredit(String key) {
+        long now = System.currentTimeMillis();
+        long windowMs = windowSeconds * 1000L;
+
+        final boolean[] exceeded = {false};
+
         Window w = windows.compute(key, (k, existing) -> {
-            if (existing == null || existing.minute() != minute) {
-                return new Window(minute, new AtomicInteger(1));
+            if (existing == null || now - existing.windowStartMs() >= windowMs) {
+                // New window starts now
+                return new Window(now, new AtomicInteger(1));
             }
-            existing.count().incrementAndGet();
+            int newCount = existing.count().incrementAndGet();
+            if (newCount > maxCredits) {
+                exceeded[0] = true;
+            }
             return existing;
         });
-        if (w.count().get() > maxPerMinute) {
-            throw new BadRequestException("Too many chatbot requests. Please wait a minute and try again.");
+
+        if (exceeded[0] || w.count().get() > maxCredits) {
+            throw new BadRequestException(
+                    "You have used all " + maxCredits
+                            + " chatbot credits. Please wait and try again.");
         }
+
+        return Math.max(0, maxCredits - w.count().get());
+    }
+
+    /**
+     * Read remaining credits without consuming one.
+     */
+    public int getRemainingCredits(String key) {
+        long now = System.currentTimeMillis();
+        long windowMs = windowSeconds * 1000L;
+
+        Window w = windows.get(key);
+        if (w == null || now - w.windowStartMs() >= windowMs) {
+            return maxCredits;
+        }
+        return Math.max(0, maxCredits - w.count().get());
+    }
+
+    public long getResetsAt(String key) {
+        long now = System.currentTimeMillis();
+        long windowMs = windowSeconds * 1000L;
+
+        Window w = windows.get(key);
+        if (w == null || now - w.windowStartMs() >= windowMs) {
+            return 0L;
+        }
+        return w.windowStartMs() + windowMs;
+    }
+
+    public long getWindowSeconds() {
+        return windowSeconds;
+    }
+
+    public int getMaxCredits() {
+        return maxCredits;
     }
 }

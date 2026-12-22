@@ -33,12 +33,33 @@ public class ChatbotController {
             @Valid @RequestBody ChatRequest request) {
 
         String userKey = authentication.getName().toLowerCase();
-        rateLimiter.checkAllowed(userKey);
+
+        // Consume one credit; throws BadRequestException when credits are exhausted.
+        int remainingCredits = rateLimiter.consumeCredit(userKey);
+        long resetsAt = rateLimiter.getResetsAt(userKey);
 
         String role = extractRole(authentication);
 
         ChatResponse response = chatbotService.ask(request, role);
-        return ResponseEntity.ok(response);
+
+        ChatResponse withCredits = new ChatResponse(
+                response.answer(),
+                response.relevant(),
+                remainingCredits,
+                resetsAt
+        );
+        return ResponseEntity.ok(withCredits);
+    }
+
+    @GetMapping("/credits")
+    public ResponseEntity<CreditsResponse> credits(Authentication authentication) {
+        String userKey = authentication.getName().toLowerCase();
+        return ResponseEntity.ok(new CreditsResponse(
+                rateLimiter.getRemainingCredits(userKey),
+                rateLimiter.getMaxCredits(),
+                rateLimiter.getWindowSeconds(),
+                rateLimiter.getResetsAt(userKey)
+        ));
     }
 
     private String extractRole(Authentication authentication) {
@@ -58,4 +79,6 @@ public class ChatbotController {
         }
         return "EMPLOYEE";
     }
+
+    public record CreditsResponse(int remainingCredits, int maxCredits, long windowSeconds, long resetsAt) {}
 }

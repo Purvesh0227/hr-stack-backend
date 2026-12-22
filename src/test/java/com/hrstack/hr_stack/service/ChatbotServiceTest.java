@@ -166,7 +166,6 @@ class ChatbotServiceTest {
         String vector = "[0.1,0.2,0.3]";
 
         when(embeddingService.embedAsVectorString(question)).thenReturn(vector);
-        // Admin-only chunk is filtered out by SQL for EMPLOYEE — repository returns empty
         when(chunkRepository.findTopKSimilar(vector, 3, "EMPLOYEE")).thenReturn(List.of());
 
         ChatResponse response = chatbotService.ask(new ChatRequest(question, List.of(), null), "EMPLOYEE");

@@ -24,6 +24,8 @@ public final class ChatbotDtos {
 
     public record ChatResponse(
             String answer,
-            boolean relevant
+            boolean relevant,
+            int remainingCredits,
+            long resetsAt
     ) {}
 }

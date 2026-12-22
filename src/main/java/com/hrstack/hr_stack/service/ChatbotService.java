@@ -65,7 +65,7 @@ public class ChatbotService {
                 return new ChatResponse(
                         "You are currently on the " + pageLabel(currentPage)
                                 + " page (" + currentPage + ").",
-                        true);
+                        true, 0, 0L);
             }
         }
 
@@ -93,13 +93,13 @@ public class ChatbotService {
 
         if (rows.isEmpty()) {
             log.warn("Knowledge base returned no rows for role {} — is it seeded?", safeRole);
-            return new ChatResponse(IRRELEVANT_MESSAGE, false);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
         }
 
         double bestSimilarity = toDouble(rows.get(0)[3]);
         if (bestSimilarity < threshold) {
             log.info("Irrelevant question (best similarity {}). Skipping Gemini.", bestSimilarity);
-            return new ChatResponse(IRRELEVANT_MESSAGE, false);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
         }
 
         List<String> chunks = new ArrayList<>();
@@ -110,14 +110,14 @@ public class ChatbotService {
             }
         }
         if (chunks.isEmpty()) {
-            return new ChatResponse(IRRELEVANT_MESSAGE, false);
+            return new ChatResponse(IRRELEVANT_MESSAGE, false, 0, 0L);
         }
 
         List<ChatMessage> history = sanitizeHistory(request.history());
         String answer = chatService.generateAnswer(question, chunks, history, currentPage, safeRole);
 
         boolean relevant = !IRRELEVANT_MESSAGE.equals(answer);
-        return new ChatResponse(answer, relevant);
+        return new ChatResponse(answer, relevant, 0, 0L);
     }
 
     private String normalizeRole(String role) {
