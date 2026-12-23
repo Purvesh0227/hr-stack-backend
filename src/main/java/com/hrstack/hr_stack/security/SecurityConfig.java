@@ -187,6 +187,18 @@ public class SecurityConfig {
                                 "/employee/holidays/**"
                         ).hasRole("ADMIN")
 
+                        // ATTENDANCE CORRECTIONS (Employee submit + mine; Admin review)
+
+                        .requestMatchers(
+                                "/employee/attendance/corrections/upload-url",
+                                "/employee/attendance/corrections/mine"
+                        ).hasRole("EMPLOYEE")
+
+                        .requestMatchers(
+                                "/employee/attendance/corrections",
+                                "/employee/attendance/corrections/**"
+                        ).hasAnyRole("ADMIN", "EMPLOYEE")
+
                         // All remaining APIs
                         .anyRequest().authenticated()
                 )
