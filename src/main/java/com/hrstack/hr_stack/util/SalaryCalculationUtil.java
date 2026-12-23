@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 
 public final class SalaryCalculationUtil {
 
@@ -18,16 +19,24 @@ public final class SalaryCalculationUtil {
     }
 
     public static int calculateWorkingDays(YearMonth yearMonth) {
+        return calculateWorkingDays(yearMonth, java.util.Set.of());
+    }
+
+    public static int calculateWorkingDays(
+            YearMonth yearMonth,
+            java.util.Set<LocalDate> holidays) {
+
+        java.util.Set<LocalDate> skip = holidays == null
+                ? java.util.Set.of() : holidays;
 
         int workingDays = 0;
 
-        for (int day = 1;
-             day <= yearMonth.lengthOfMonth();
-             day++) {
+        for (int day = 1; day <= yearMonth.lengthOfMonth(); day++) {
             LocalDate date = yearMonth.atDay(day);
             DayOfWeek dayOfWeek = date.getDayOfWeek();
             if (dayOfWeek != DayOfWeek.SATURDAY
-                    && dayOfWeek != DayOfWeek.SUNDAY) {
+                    && dayOfWeek != DayOfWeek.SUNDAY
+                    && !skip.contains(date)) {
                 workingDays++;
             }
         }

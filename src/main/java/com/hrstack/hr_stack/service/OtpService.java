@@ -15,6 +15,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.Instant;
+import java.time.ZoneId;
 
 @Service
 public class OtpService {
@@ -25,19 +27,22 @@ public class OtpService {
     private final EmployeeRepository employeeRepository;
     private final SecureRandom secureRandom = new SecureRandom();
     private final PasswordEncoder passwordEncoder;
+    private final HolidayService holidayService;
 
     public OtpService(
             OtpRepository otpRepository,
             NotificationService notificationService,
             InAppNotificationService inAppNotificationService,
             EmployeeRepository employeeRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            HolidayService holidayService) {
 
         this.otpRepository = otpRepository;
         this.notificationService = notificationService;
         this.inAppNotificationService = inAppNotificationService;
         this.employeeRepository = employeeRepository;
         this.passwordEncoder = passwordEncoder;
+        this.holidayService = holidayService;
     }
 
     public OtpResponse createOtp(UUID adminId, Long requestedDate, String department) {
@@ -56,6 +61,22 @@ public class OtpService {
         UUID orgId = admin.getOrganizationId();
         if (orgId == null) {
             throw new BadRequestException("No organization linked to this account");
+        }
+
+        // TASK 090: attendance cannot be initiated on a holiday (or weekend)
+        LocalDate otpLocalDate = Instant.ofEpochMilli(otpDate)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate();
+
+        java.time.DayOfWeek dow = otpLocalDate.getDayOfWeek();
+        if (dow == java.time.DayOfWeek.SATURDAY || dow == java.time.DayOfWeek.SUNDAY) {
+            throw new BadRequestException(
+                    "Attendance cannot be initiated on weekends (Saturday/Sunday).");
+        }
+
+        if (holidayService.isHoliday(orgId, otpLocalDate)) {
+            throw new BadRequestException(
+                    "Attendance cannot be initiated on a holiday.");
         }
 
         // TASK 080: cooldown is per org — company A's recent OTP does not block company B

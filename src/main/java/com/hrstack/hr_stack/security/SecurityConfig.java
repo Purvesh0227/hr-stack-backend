@@ -173,6 +173,20 @@ public class SecurityConfig {
                         .requestMatchers("/organization/me").authenticated()
                         .requestMatchers("/organization/**").hasRole("SYSTEM_ADMIN")
 
+                        // =========================================================
+                        // HOLIDAYS (Admin write, Admin + Employee read)
+                        // =========================================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/employee/holidays",
+                                "/employee/holidays/upcoming"
+                        ).hasAnyRole("ADMIN", "EMPLOYEE")
+
+                        .requestMatchers(
+                                "/employee/holidays/**"
+                        ).hasRole("ADMIN")
+
                         // All remaining APIs
                         .anyRequest().authenticated()
                 )

@@ -7,17 +7,17 @@ import com.hrstack.hr_stack.service.EmployeeService;
 import com.hrstack.hr_stack.service.OtpService;
 import com.hrstack.hr_stack.service.SalaryCalculationService;
 import com.hrstack.hr_stack.service.SalaryFileStorageService;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -25,9 +25,6 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import org.junit.jupiter.api.DisplayName;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -45,8 +42,6 @@ class SecurityAuthorizationTest {
 
     private static final UUID OTHER_UUID =
             UUID.fromString("99999999-9999-9999-9999-999999999999");
-
-
 
     @Test
     void unauthenticatedUserCannotAccessEmployees() throws Exception {
@@ -67,10 +62,6 @@ class SecurityAuthorizationTest {
                         .with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk());
     }
-
-
-    // salary generation admin-only
-
 
     @Test
     void salaryGenerate_requiresLogin() throws Exception {
@@ -104,21 +95,12 @@ class SecurityAuthorizationTest {
                 .andExpect(status().isOk());
     }
 
-
-    // employee can only read own data
-
-
     @Test
     void getEmployeeById_employeeReadingOthersProfile_isForbidden() throws Exception {
-
         mockMvc.perform(get("/employee/{uuid}", OTHER_UUID)
                         .with(user("emp@example.com").roles("EMPLOYEE")))
                 .andExpect(status().isForbidden());
     }
-
-
-//attendance admin APIs
-
 
     @Test
     @DisplayName("attendance view: employee CAN call the endpoint; scope=ALL denial is enforced by the service, not the security chain")
@@ -166,6 +148,21 @@ class SecurityAuthorizationTest {
                         .contentType("application/json")
                         .content("""
                                 { "department": "IT" }
+                                """)
+                        .with(user("emp@example.com").roles("EMPLOYEE")))
+                .andExpect(status().isForbidden());
+    }
+
+    // ============================================================
+    // TASK 090 — Holidays: admin-only create, employee read only
+    // ============================================================
+
+    @Test
+    void holidaysCreate_employeeIsForbidden() throws Exception {
+        mockMvc.perform(post("/employee/holidays")
+                        .contentType("application/json")
+                        .content("""
+                                {"holidayDate":"2026-01-26","name":"Republic Day"}
                                 """)
                         .with(user("emp@example.com").roles("EMPLOYEE")))
                 .andExpect(status().isForbidden());
