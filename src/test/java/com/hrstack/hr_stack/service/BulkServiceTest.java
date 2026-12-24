@@ -144,4 +144,5 @@ class BulkServiceTest {
         assertEquals(1, res.generated());
         assertEquals(0, res.skipped());
     }
+    //end
 }
