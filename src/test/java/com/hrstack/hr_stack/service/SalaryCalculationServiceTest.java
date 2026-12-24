@@ -66,6 +66,7 @@ class SalaryCalculationServiceTest {
     @Mock private CurrentUserOrg currentUserOrg;
     @Mock private HolidayService holidayService;
     @Mock private OrganizationRepository organizationRepository;
+    @Mock private LeaveService leaveService;
 
     @InjectMocks
     private SalaryCalculationService service;
@@ -75,6 +76,8 @@ class SalaryCalculationServiceTest {
         // Every test path now calls currentUserOrg.requireOrgId() — stub once.
         lenient().when(currentUserOrg.requireOrgId()).thenReturn(ORG_ID);
         lenient().when(holidayService.holidayDatesInMonth(any(), any())).thenReturn(Set.of());
+        lenient().when(leaveService.paidLeaveDatesInMonth(any(), any(), any()))
+                .thenReturn(Set.of());
         lenient().when(organizationRepository.findById(any()))
                 .thenReturn(Optional.of(organization()));
     }

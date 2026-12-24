@@ -23,6 +23,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
+import com.hrstack.hr_stack.service.LeaveService;
+
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
@@ -51,6 +53,8 @@ public class SalaryCalculationService {
     @Value("${salary-slip.replacement-window-months}")
     private long replacementWindowMonths;
 
+    private final LeaveService leaveService;
+
     public SalaryCalculationService(
             SalarySlipRepository salarySlipRepository,
             SalaryStructureRepository salaryStructureRepository,
@@ -62,7 +66,8 @@ public class SalaryCalculationService {
             InAppNotificationService inAppNotificationService,
             CurrentUserOrg currentUserOrg,
             HolidayService holidayService,
-            OrganizationRepository organizationRepository) {
+            OrganizationRepository organizationRepository,
+            LeaveService leaveService) {
         this.salarySlipRepository = salarySlipRepository;
         this.salaryStructureRepository = salaryStructureRepository;
         this.attendanceRepository = attendanceRepository;
@@ -74,6 +79,7 @@ public class SalaryCalculationService {
         this.currentUserOrg = currentUserOrg;
         this.holidayService = holidayService;
         this.organizationRepository = organizationRepository;
+        this.leaveService = leaveService;
     }
 
     // =========================================================
@@ -116,10 +122,13 @@ public class SalaryCalculationService {
 
         java.util.Set<java.time.LocalDate> monthHolidays =
                 holidayService.holidayDatesInMonth(orgId, requestedMonth);
+        java.util.Set<java.time.LocalDate> monthPaidLeaves =
+                leaveService.paidLeaveDatesInMonth(empId, orgId, requestedMonth);
 
         int workingDays = SalaryCalculationUtil.calculateWorkingDays(
                 requestedMonth, monthHolidays);
         int presentDays = SalaryCalculationUtil.calculatePresentDays(attendances, requestedMonth);
+        presentDays += monthPaidLeaves.size();
         int absentDays = SalaryCalculationUtil.calculateAbsentDays(workingDays, presentDays);
 
         BigDecimal grossSalary = SalaryCalculationUtil.calculateGrossSalary(

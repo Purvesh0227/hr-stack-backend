@@ -212,6 +212,19 @@ public class SecurityConfig {
                                 "/employee/profile/change-requests/**"
                         ).hasRole("ADMIN")
 
+                        // =========================================================
+                        // LEAVES (TASK 089)
+                        // =========================================================
+                        .requestMatchers(
+                                "/employee/leaves/balances",
+                                "/employee/leaves/mine"
+                        ).hasRole("EMPLOYEE")
+
+                        .requestMatchers(
+                                "/employee/leaves",
+                                "/employee/leaves/**"
+                        ).hasAnyRole("ADMIN", "EMPLOYEE")
+
                         // All remaining APIs
                         .anyRequest().authenticated()
                 )
