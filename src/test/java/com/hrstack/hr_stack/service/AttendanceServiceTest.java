@@ -60,6 +60,7 @@ class AttendanceServiceTest {
     @Mock private OtpRepository otpRepository;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private CurrentUserOrg currentUserOrg;
+    @Mock private HolidayService holidayService;
 
     @InjectMocks
     private AttendanceService service;
@@ -67,6 +68,7 @@ class AttendanceServiceTest {
     @BeforeEach
     void wireOrg() {
         lenient().when(currentUserOrg.requireOrgId()).thenReturn(ORG_ID);
+        lenient().when(holidayService.isHoliday(any(), any())).thenReturn(false);
     }
 
     private static Employee employee(String role) {

@@ -32,14 +32,18 @@ public class AttendanceService {
     private final OtpRepository otpRepository;
     private final PasswordEncoder passwordEncoder;
 
+    private final HolidayService holidayService;
+
     public AttendanceService(AttendanceRepository attendanceRepository,
                              EmployeeRepository employeeRepository,
                              OtpRepository otpRepository,
-                             PasswordEncoder passwordEncoder) {
+                             PasswordEncoder passwordEncoder,
+                             HolidayService holidayService) {
         this.attendanceRepository = attendanceRepository;
         this.employeeRepository = employeeRepository;
         this.otpRepository = otpRepository;
         this.passwordEncoder = passwordEncoder;
+        this.holidayService = holidayService;
     }
 
     /**
@@ -77,6 +81,10 @@ public class AttendanceService {
         long startOfDay = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
         long endOfDay = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
 
+        if (holidayService.isHoliday(orgId, today)) {
+            throw new BadRequestException("Attendance cannot be marked on a holiday.");
+        }
+
         if (attendanceRepository.existsByEmpIdAndMarkedOnBetween(
                 employee.getEmpId(), startOfDay, endOfDay)) {
             throw new BadRequestException("Attendance already marked for today");
@@ -92,10 +100,6 @@ public class AttendanceService {
         return attendanceRepository.save(attendance);
     }
 
-    /**
-     * View attendance.
-     * TASK 080: scope=ALL is restricted to the caller's org.
-     */
     public PageResponse<AttendanceResponse> viewAttendance(
             String email,
             String scope,

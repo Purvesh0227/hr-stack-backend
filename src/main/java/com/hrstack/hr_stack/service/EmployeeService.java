@@ -50,10 +50,6 @@ public class EmployeeService {
     // TASK 080: org-scoping helper for admin-path lookups
     // =========================================================
 
-    /**
-     * Loads an employee and verifies it belongs to the caller's org.
-     * 404 if not found or in another org (don't reveal cross-company existence).
-     */
     private Employee requireOwnedEmployee(UUID id) {
         UUID orgId = currentUserOrg.requireOrgId();
         Employee target = employeeRepository.findById(id)
@@ -214,7 +210,11 @@ public class EmployeeService {
                 employee.getEmail(), employee.getMobile(),
                 employee.getRole(), employee.getStatus(),
                 profilePhotoUrl, employee.getCreatedOn(),
-                employee.getUpdatedOn(), null);
+                employee.getUpdatedOn(), null,
+                employee.getAddress(), employee.getEmergencyContactName(),
+                employee.getEmergencyContactPhone(), employee.getPanNumber(),
+                employee.getBankAccountNumber(), employee.getBankIfscCode(),
+                employee.getBankName());
     }
 
     // =========================================================
@@ -249,7 +249,11 @@ public class EmployeeService {
                 employee.getEmail(), employee.getMobile(),
                 employee.getRole(), employee.getStatus(),
                 profilePhotoUrl, employee.getCreatedOn(),
-                employee.getUpdatedOn(), documents);
+                employee.getUpdatedOn(), documents,
+                employee.getAddress(), employee.getEmergencyContactName(),
+                employee.getEmergencyContactPhone(), employee.getPanNumber(),
+                employee.getBankAccountNumber(), employee.getBankIfscCode(),
+                employee.getBankName());
     }
 
     // =========================================================
@@ -277,7 +281,7 @@ public class EmployeeService {
     }
 
     // =========================================================
-    // GENERATE EMPLOYEE ID — legacy (unused after TASK 078)
+    // GENERATE EMPLOYEE ID — legacy
     // =========================================================
 
     public String generateEmpId() {

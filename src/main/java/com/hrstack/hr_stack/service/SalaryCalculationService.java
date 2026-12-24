@@ -3,6 +3,7 @@ package com.hrstack.hr_stack.service;
 import com.hrstack.hr_stack.dto.PageResponse;
 import com.hrstack.hr_stack.entity.Attendance;
 import com.hrstack.hr_stack.entity.Employee;
+import com.hrstack.hr_stack.entity.Organization;
 import com.hrstack.hr_stack.entity.SalarySlip;
 import com.hrstack.hr_stack.entity.SalaryStructure;
 import com.hrstack.hr_stack.exception.AccessDeniedException;
@@ -10,6 +11,7 @@ import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.AttendanceRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
+import com.hrstack.hr_stack.repository.OrganizationRepository;
 import com.hrstack.hr_stack.repository.SalarySlipRepository;
 import com.hrstack.hr_stack.repository.SalaryStructureRepository;
 import com.hrstack.hr_stack.security.CurrentUserOrg;
@@ -20,6 +22,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+
+import com.hrstack.hr_stack.service.LeaveService;
 
 import java.math.BigDecimal;
 import java.time.YearMonth;
@@ -43,9 +47,13 @@ public class SalaryCalculationService {
     private final SalaryFileStorageService salaryFileStorageService;
     private final InAppNotificationService inAppNotificationService;
     private final CurrentUserOrg currentUserOrg;
+    private final HolidayService holidayService;
+    private final OrganizationRepository organizationRepository;
 
     @Value("${salary-slip.replacement-window-months}")
     private long replacementWindowMonths;
+
+    private final LeaveService leaveService;
 
     public SalaryCalculationService(
             SalarySlipRepository salarySlipRepository,
@@ -56,7 +64,10 @@ public class SalaryCalculationService {
             SalaryFileStorageService salaryFileStorageService,
             TempFileStorageService tempFileStorageService,
             InAppNotificationService inAppNotificationService,
-            CurrentUserOrg currentUserOrg) {
+            CurrentUserOrg currentUserOrg,
+            HolidayService holidayService,
+            OrganizationRepository organizationRepository,
+            LeaveService leaveService) {
         this.salarySlipRepository = salarySlipRepository;
         this.salaryStructureRepository = salaryStructureRepository;
         this.attendanceRepository = attendanceRepository;
@@ -66,6 +77,9 @@ public class SalaryCalculationService {
         this.tempFileStorageService = tempFileStorageService;
         this.inAppNotificationService = inAppNotificationService;
         this.currentUserOrg = currentUserOrg;
+        this.holidayService = holidayService;
+        this.organizationRepository = organizationRepository;
+        this.leaveService = leaveService;
     }
 
     // =========================================================
@@ -106,8 +120,15 @@ public class SalaryCalculationService {
 
         List<Attendance> attendances = attendanceRepository.findByEmpId(empId);
 
-        int workingDays = SalaryCalculationUtil.calculateWorkingDays(requestedMonth);
+        java.util.Set<java.time.LocalDate> monthHolidays =
+                holidayService.holidayDatesInMonth(orgId, requestedMonth);
+        java.util.Set<java.time.LocalDate> monthPaidLeaves =
+                leaveService.paidLeaveDatesInMonth(empId, orgId, requestedMonth);
+
+        int workingDays = SalaryCalculationUtil.calculateWorkingDays(
+                requestedMonth, monthHolidays);
         int presentDays = SalaryCalculationUtil.calculatePresentDays(attendances, requestedMonth);
+        presentDays += monthPaidLeaves.size();
         int absentDays = SalaryCalculationUtil.calculateAbsentDays(workingDays, presentDays);
 
         BigDecimal grossSalary = SalaryCalculationUtil.calculateGrossSalary(
@@ -132,7 +153,13 @@ public class SalaryCalculationService {
         salarySlip.setNetSalary(netSalary);
         salarySlip.setOrganizationId(orgId);
 
+        // TASK 090 follow-up: pull the organization name so the PDF shows the company, not "HR-Stack"
+        String orgName = organizationRepository.findById(orgId)
+                .map(Organization::getName)
+                .orElse("HR-Stack");
+
         Map<String, Object> pdfData = new HashMap<>();
+        pdfData.put("orgName", orgName);
         pdfData.put("month", requestedMonth.getMonth().toString());
         pdfData.put("year", year);
         pdfData.put("employeeName", employee.getFirstName() + " " + employee.getLastName());
@@ -171,10 +198,6 @@ public class SalaryCalculationService {
     // Get salary slip (called by ADMIN download / url / replace / EMPLOYEE self)
     // =========================================================
     public SalarySlip getSalarySlip(String empId, int month, int year) {
-        // Note: the caller's org is *not* enforced here because employees also
-        // call this via the @PreAuthorize isOwnEmpId path. Admin-side callers
-        // (SalaryController.replace / download / url) must enforce org themselves —
-        // see the controller changes below.
         return salarySlipRepository
                 .findByEmpIdAndMonthAndYear(empId, month, year)
                 .orElseThrow(() -> new ResourceNotFoundException(

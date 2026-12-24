@@ -108,4 +108,24 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
 
     List<Employee> findByOrganizationIdAndRoleIgnoreCaseAndStatusIgnoreCase(
             UUID organizationId, String role, String status);
+
+    @Modifying
+    @Transactional
+    @Query("update Employee e set e.panNumber = :v, e.updatedOn = :now where e.empId = :empId")
+    int updatePanNumber(@Param("empId") String empId, @Param("v") String v, @Param("now") Long now);
+
+    @Modifying
+    @Transactional
+    @Query("update Employee e set e.bankAccountNumber = :v, e.updatedOn = :now where e.empId = :empId")
+    int updateBankAccountNumber(@Param("empId") String empId, @Param("v") String v, @Param("now") Long now);
+
+    @Modifying
+    @Transactional
+    @Query("update Employee e set e.bankIfscCode = :v, e.updatedOn = :now where e.empId = :empId")
+    int updateBankIfscCode(@Param("empId") String empId, @Param("v") String v, @Param("now") Long now);
+
+    @Modifying
+    @Transactional
+    @Query("update Employee e set e.bankName = :v, e.updatedOn = :now where e.empId = :empId")
+    int updateBankName(@Param("empId") String empId, @Param("v") String v, @Param("now") Long now);
 }

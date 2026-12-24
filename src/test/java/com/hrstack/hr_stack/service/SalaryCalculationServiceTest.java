@@ -2,12 +2,14 @@ package com.hrstack.hr_stack.service;
 
 import com.hrstack.hr_stack.entity.Attendance;
 import com.hrstack.hr_stack.entity.Employee;
+import com.hrstack.hr_stack.entity.Organization;
 import com.hrstack.hr_stack.entity.SalarySlip;
 import com.hrstack.hr_stack.entity.SalaryStructure;
 import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.AttendanceRepository;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
+import com.hrstack.hr_stack.repository.OrganizationRepository;
 import com.hrstack.hr_stack.repository.SalarySlipRepository;
 import com.hrstack.hr_stack.repository.SalaryStructureRepository;
 import com.hrstack.hr_stack.security.CurrentUserOrg;
@@ -25,10 +27,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -65,6 +64,9 @@ class SalaryCalculationServiceTest {
     @Mock private TempFileStorageService tempFileStorageService;
     @Mock private InAppNotificationService inAppNotificationService;
     @Mock private CurrentUserOrg currentUserOrg;
+    @Mock private HolidayService holidayService;
+    @Mock private OrganizationRepository organizationRepository;
+    @Mock private LeaveService leaveService;
 
     @InjectMocks
     private SalaryCalculationService service;
@@ -73,6 +75,11 @@ class SalaryCalculationServiceTest {
     void wireOrg() {
         // Every test path now calls currentUserOrg.requireOrgId() — stub once.
         lenient().when(currentUserOrg.requireOrgId()).thenReturn(ORG_ID);
+        lenient().when(holidayService.holidayDatesInMonth(any(), any())).thenReturn(Set.of());
+        lenient().when(leaveService.paidLeaveDatesInMonth(any(), any(), any()))
+                .thenReturn(Set.of());
+        lenient().when(organizationRepository.findById(any()))
+                .thenReturn(Optional.of(organization()));
     }
 
     // ---------- helpers ----------
@@ -80,6 +87,13 @@ class SalaryCalculationServiceTest {
     private static void assertMoney(String expected, BigDecimal actual) {
         assertTrue(new BigDecimal(expected).compareTo(actual) == 0,
                 "expected " + expected + " but was " + actual);
+    }
+
+    private static Organization organization() {
+        Organization o = new Organization();
+        o.setId(ORG_ID);
+        o.setName("Acme Corp");
+        return o;
     }
 
     private static SalaryStructure structure(boolean pfApplicable) {

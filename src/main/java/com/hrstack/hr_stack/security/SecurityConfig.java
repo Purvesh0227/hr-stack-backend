@@ -173,6 +173,58 @@ public class SecurityConfig {
                         .requestMatchers("/organization/me").authenticated()
                         .requestMatchers("/organization/**").hasRole("SYSTEM_ADMIN")
 
+                        // =========================================================
+                        // HOLIDAYS (Admin write, Admin + Employee read)
+                        // =========================================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/employee/holidays",
+                                "/employee/holidays/upcoming"
+                        ).hasAnyRole("ADMIN", "EMPLOYEE")
+
+                        .requestMatchers(
+                                "/employee/holidays/**"
+                        ).hasRole("ADMIN")
+
+                        // ATTENDANCE CORRECTIONS (Employee submit + mine; Admin review)
+
+                        .requestMatchers(
+                                "/employee/attendance/corrections/upload-url",
+                                "/employee/attendance/corrections/mine"
+                        ).hasRole("EMPLOYEE")
+
+                        .requestMatchers(
+                                "/employee/attendance/corrections",
+                                "/employee/attendance/corrections/**"
+                        ).hasAnyRole("ADMIN", "EMPLOYEE")
+
+                        // =========================================================
+                        // PROFILE CHANGE REQUESTS (TASK 092)
+                        // =========================================================
+                        .requestMatchers(
+                                "/employee/profile/personal",
+                                "/employee/profile/change-request"
+                        ).hasAnyRole("ADMIN", "EMPLOYEE")
+
+                        .requestMatchers(
+                                "/employee/profile/change-requests",
+                                "/employee/profile/change-requests/**"
+                        ).hasRole("ADMIN")
+
+                        // =========================================================
+                        // LEAVES (TASK 089)
+                        // =========================================================
+                        .requestMatchers(
+                                "/employee/leaves/balances",
+                                "/employee/leaves/mine"
+                        ).hasRole("EMPLOYEE")
+
+                        .requestMatchers(
+                                "/employee/leaves",
+                                "/employee/leaves/**"
+                        ).hasAnyRole("ADMIN", "EMPLOYEE")
+
                         // All remaining APIs
                         .anyRequest().authenticated()
                 )

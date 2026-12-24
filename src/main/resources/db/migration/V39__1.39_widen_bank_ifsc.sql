@@ -1,0 +1,2 @@
+ALTER TABLE users
+ALTER COLUMN bank_ifsc_code TYPE VARCHAR(20);

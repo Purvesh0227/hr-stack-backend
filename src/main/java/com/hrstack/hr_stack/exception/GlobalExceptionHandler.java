@@ -41,10 +41,19 @@ public class GlobalExceptionHandler extends RuntimeException {
 
         Map<String, String> error = new HashMap<>();
 
-        error.put(
-                "error",
-                "Email or mobile number already exists"
-        );
+        String msg = ex.getMostSpecificCause() != null
+                ? ex.getMostSpecificCause().getMessage()
+                : "";
+
+        if (msg != null && msg.toLowerCase().contains("value too long")) {
+            error.put("error", "One of the values is too long for its field.");
+        } else if (msg != null && msg.toLowerCase().contains("mobile")) {
+            error.put("error", "Mobile number already exists.");
+        } else if (msg != null && msg.toLowerCase().contains("email")) {
+            error.put("error", "Email already exists.");
+        } else {
+            error.put("error", "Data conflict. Please check your input.");
+        }
 
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
