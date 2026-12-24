@@ -37,6 +37,9 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.web.multipart.MultipartFile;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
+import com.hrstack.hr_stack.service.ProfileChangeService;
+import com.hrstack.hr_stack.dto.ProfileChangeDtos.*;
+
 
 @RestController
 @RequestMapping("/employee")
@@ -56,7 +59,8 @@ public class EmployeeController {
     @Autowired
     private LoginRateLimiter loginRateLimiter;
 
-
+    @Autowired
+    private ProfileChangeService profileChangeService;
 
     // =========================================================
     // GET ALL EMPLOYEES
@@ -162,7 +166,7 @@ public class EmployeeController {
 
     @PreAuthorize("hasRole('ADMIN') or @employeeSecurity.isSelf(#uuid, authentication)")
     @SecurityRequirement(name = "bearerAuth")
-    @GetMapping("/{uuid}")
+    @GetMapping("/{uuid:[0-9a-fA-F-]{36}}")
     public EmployeeProfileResponse getEmployeeById(
             @PathVariable UUID uuid) {
 
@@ -349,6 +353,81 @@ public class EmployeeController {
         );
     }
 
+//    profile change request
+    // Personal fields update (immediate)
+    @PreAuthorize("isAuthenticated()")
+    @PutMapping("/profile/personal")
+    public ResponseEntity<Employee> updatePersonal(@RequestBody UpdatePersonalRequest req, Authentication auth) {
+        return ResponseEntity.ok(profileChangeService.updatePersonalFields(auth.getName(), req));
+    }
+
+    // Request sensitive field change (goes to admin approval)
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/profile/change-request")
+    public ResponseEntity<ChangeResponse> requestChange(@RequestBody RequestChangeRequest req, Authentication auth) {
+        return ResponseEntity.ok(profileChangeService.submitChange(auth.getName(), req));
+    }
+
+    // Admin: list pending changes
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/profile/change-requests")
+    public PageResponse<ChangeResponse> listChanges(
+            @RequestParam(defaultValue = "PENDING") String status,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            Authentication auth) {
+        return profileChangeService.listForOrg(auth.getName(), status, search, page, size);
+    }
+
+    // Admin: pending count
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/profile/change-requests/pending-count")
+    public ResponseEntity<PendingCountResponse> pendingCount(Authentication auth) {
+        return ResponseEntity.ok(new PendingCountResponse(
+                profileChangeService.pendingCount(auth.getName())));
+    }
+
+    // Admin: approve / reject
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/profile/change-requests/{id}/approve")
+    public ResponseEntity<ChangeResponse> approve(@PathVariable UUID id, @RequestBody Map<String, String> body, Authentication auth) {
+        return ResponseEntity.ok(profileChangeService.approve(auth.getName(), id, body.get("adminNote")));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/profile/change-requests/{id}/reject")
+    public ResponseEntity<ChangeResponse> reject(@PathVariable UUID id, @RequestBody Map<String, String> body, Authentication auth) {
+        return ResponseEntity.ok(profileChangeService.reject(auth.getName(), id, body.get("adminNote")));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/profile/change-requests/grouped")
+    public java.util.List<java.util.Map<String, Object>> listGrouped(
+            @RequestParam(defaultValue = "PENDING") String status,
+            Authentication auth) {
+        return profileChangeService.listGroupedForOrg(auth.getName(), status);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/profile/change-requests/emp/{empId}/approve")
+    public ResponseEntity<?> approveAll(@PathVariable String empId,
+                                        @RequestBody(required = false) Map<String, String> body,
+                                        Authentication auth) {
+        profileChangeService.approveAllForEmployee(
+                auth.getName(), empId, body != null ? body.get("adminNote") : null);
+        return ResponseEntity.ok(Map.of("message", "Approved"));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/profile/change-requests/emp/{empId}/reject")
+    public ResponseEntity<?> rejectAll(@PathVariable String empId,
+                                       @RequestBody(required = false) Map<String, String> body,
+                                       Authentication auth) {
+        profileChangeService.rejectAllForEmployee(
+                auth.getName(), empId, body != null ? body.get("adminNote") : null);
+        return ResponseEntity.ok(Map.of("message", "Rejected"));
+    }
 
 
 }

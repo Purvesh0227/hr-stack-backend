@@ -199,6 +199,19 @@ public class SecurityConfig {
                                 "/employee/attendance/corrections/**"
                         ).hasAnyRole("ADMIN", "EMPLOYEE")
 
+                        // =========================================================
+                        // PROFILE CHANGE REQUESTS (TASK 092)
+                        // =========================================================
+                        .requestMatchers(
+                                "/employee/profile/personal",
+                                "/employee/profile/change-request"
+                        ).hasAnyRole("ADMIN", "EMPLOYEE")
+
+                        .requestMatchers(
+                                "/employee/profile/change-requests",
+                                "/employee/profile/change-requests/**"
+                        ).hasRole("ADMIN")
+
                         // All remaining APIs
                         .anyRequest().authenticated()
                 )
