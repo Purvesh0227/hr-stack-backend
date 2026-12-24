@@ -106,4 +106,18 @@ public interface SalarySlipRepository  extends JpaRepository<SalarySlip,Long> {
             @Param("year") int year,
             @Param("pattern") String pattern,
             Pageable pageable);
+
+    // --Payroll Reports ----
+
+    @Query("""
+            SELECT s FROM SalarySlip s
+            WHERE s.organizationId = :orgId
+              AND s.month = :month
+              AND s.year = :year
+            ORDER BY s.empId ASC
+            """)
+    List<SalarySlip> findByOrganizationIdAndMonthAndYear(
+            @Param("orgId") UUID orgId,
+            @Param("month") int month,
+            @Param("year") int year);
 }
