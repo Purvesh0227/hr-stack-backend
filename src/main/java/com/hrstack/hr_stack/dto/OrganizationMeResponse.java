@@ -8,5 +8,7 @@ public record OrganizationMeResponse(
         String orgCode,
         String status,
         String rejectionReason,
-        String suspendReason
+        String suspendReason,
+        String logoUrl,
+        String primaryColor
 ) {}

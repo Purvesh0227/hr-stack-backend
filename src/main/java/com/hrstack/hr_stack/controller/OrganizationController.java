@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.hrstack.hr_stack.dto.RenameOrganizationRequest;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 
 @RestController
 @RequestMapping("/organization")
@@ -85,5 +86,42 @@ public class OrganizationController {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 organizationService.createOrganization(request, authentication.getName()));
+    }
+
+    // ----------Branding (ADMIN only) ----------
+
+    @SecurityRequirement(name = "bearerAuth")
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/me/branding/upload-url")
+    public ResponseEntity<java.util.Map<String, String>> logoUploadUrl(
+            Authentication authentication,
+            @RequestParam String fileName,
+            @RequestParam String contentType) {
+
+        return ResponseEntity.ok(java.util.Map.of(
+                "uploadUrl",
+                organizationService.logoUploadUrl(
+                        authentication.getName(), fileName, contentType)));
+    }
+
+    @SecurityRequirement(name = "bearerAuth")
+    @PreAuthorize("hasRole('ADMIN')")
+    @PatchMapping("/me/branding")
+    public ResponseEntity<OrganizationMeResponse> saveBranding(
+            Authentication authentication,
+            @RequestBody java.util.Map<String, String> body) {
+
+        return ResponseEntity.ok(organizationService.saveBranding(
+                authentication.getName(), body.get("primaryColor")));
+    }
+
+    @SecurityRequirement(name = "bearerAuth")
+    @PreAuthorize("hasRole('ADMIN')")
+    @DeleteMapping("/me/branding/logo")
+    public ResponseEntity<OrganizationMeResponse> removeLogo(
+            Authentication authentication) {
+
+        return ResponseEntity.ok(
+                organizationService.removeLogo(authentication.getName()));
     }
 }

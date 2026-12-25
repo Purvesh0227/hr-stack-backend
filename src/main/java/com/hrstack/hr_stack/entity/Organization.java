@@ -60,6 +60,12 @@ public class Organization {
     @Column(name = "updated_on", nullable = false)
     private Long updatedOn;
 
+    @Column(name = "logo_object_key", length = 512)
+    private String logoObjectKey;
+
+    @Column(name = "primary_color", length = 7)
+    private String primaryColor;
+
     public Organization() {
     }
 
@@ -125,4 +131,20 @@ public class Organization {
 
     public Long getUpdatedOn() { return updatedOn; }
     public void setUpdatedOn(Long updatedOn) { this.updatedOn = updatedOn; }
+
+    public String getLogoObjectKey() {
+        return logoObjectKey;
+    }
+
+    public void setLogoObjectKey(String logoObjectKey) {
+        this.logoObjectKey = logoObjectKey;
+    }
+
+    public String getPrimaryColor() {
+        return primaryColor;
+    }
+
+    public void setPrimaryColor(String primaryColor) {
+        this.primaryColor = primaryColor;
+    }
 }

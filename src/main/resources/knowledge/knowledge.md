@@ -1,18 +1,18 @@
 ## What is HRStack
-Roles: ADMIN,EMPLOYEE
+Roles: ADMIN,EMPLOYEE,SYSTEM_ADMIN
 HRStack is a multi-organization employee management web application.
-Company administrators manage people, attendance, payroll, announcements, app releases, and support tickets.
-Employees view their own profile, mark attendance, read announcements, access salary slips, and get support.
+Company administrators manage people, attendance, leaves, holidays, payroll, announcements, app releases, and support tickets.
+Employees view their own profile, mark attendance, apply for leave, request attendance corrections, read announcements, access salary slips, and get support.
 System administrators oversee organizations across the platform.
 HRStack supports three roles: SYSTEM_ADMIN, ADMIN, and EMPLOYEE. Each role has its own dashboard, navigation, and permissions.
 The backend is the final authority for access, eligibility, approvals, and salary math; the frontend hides or disables actions the user cannot perform.
 
 ## User Roles
-Roles: ADMIN,EMPLOYEE
+Roles: ADMIN,EMPLOYEE,SYSTEM_ADMIN
 There are three roles: SYSTEM_ADMIN, ADMIN, and EMPLOYEE.
 SYSTEM_ADMIN is the platform operator. It manages company accounts and onboarding approval. It can view all companies, approve, reject, suspend, or activate them, and manage organization documents and audit logs. It cannot submit or list company support tickets.
-ADMIN is the company-level administrator. It manages employee records, invites employees and other admins, runs attendance (OTP and QR), manages salary structures and salary slips, announcements, app releases, support tickets, and organization settings.
-EMPLOYEE is a company user. It accesses its own profile, marks attendance, reads announcements, views and downloads its own salary slips, uploads identity documents, and gets support.
+ADMIN is the company-level administrator. It manages employee records, invites employees and other admins, runs attendance (OTP and QR), manages holidays, salary structures, salary slips, payroll reports, leave approvals, announcements, app releases, support tickets, bulk invites, bulk salary generation, and organization branding.
+EMPLOYEE is a company user. It accesses its own profile, marks attendance, applies for leave, requests attendance corrections, reads announcements, views and downloads its own salary slips, uploads identity documents, requests sensitive profile changes, and gets support.
 Navigation and route guards hide or restrict role-specific screens; the backend remains the authority for access.
 A role cannot perform actions outside its permissions even if the UI is bypassed.
 
@@ -39,7 +39,7 @@ Roles: ADMIN
 Steps:
 1. Log in as an ADMIN.
 2. Open the Employees page from the sidebar (/employees).
-3. In the Invite Employee section, enter the employee's name, email, and department.
+3. In the Invite Employee section, enter the employee's name and email.
 4. Send the invitation.
 5. The employee receives an email with a tokenized invitation link and registers at /register?token=...
 6. After registration, the employee account stays PENDING until the admin activates it.
@@ -49,6 +49,23 @@ Steps:
 - Cancelling an invitation removes it from the pending list.
 - Pending employee invitations are listed separately in the admin dashboard.
 - Invitation links are short links and expire after a configured TTL.
+- For many employees at once, use Bulk Invite on the same page.
+
+## How to Bulk Invite Employees
+Path: /employees
+Roles: ADMIN
+Steps:
+1. Log in as an ADMIN and open the Employees page (/employees).
+2. Click "Bulk Invite" next to the Invite Employee button.
+3. Download the CSV template (columns: firstName, lastName, email).
+4. Fill in rows and upload the CSV file.
+5. Click "Validate" to preview valid/invalid rows.
+6. Click "Import N valid rows" to send invitations for the valid rows.
+   Rules:
+- CSV must have the header firstName,lastName,email.
+- Up to 500 rows per file.
+- Duplicate emails (already a user, or an existing pending invite) are skipped and reported per row.
+- Invalid rows are shown with the reason; only valid rows are imported.
 
 ## How to Invite an Admin
 Path: /admins
@@ -102,12 +119,13 @@ Roles: ADMIN
 Steps:
 1. Log in as an ADMIN and open the Attendance page (/attendance).
 2. Click "Initiate Attendance".
-3. On the OTP tab, choose a date (future dates and weekends are disabled) and a department.
+3. On the OTP tab, choose a date (future dates, weekends, and holidays are disabled) and a department.
 4. Click "Generate OTP".
 5. The six-digit OTP is sent to registered email; the modal shows the generated time, expiry time, and a countdown.
    Rules:
 - The attendance OTP is valid for 5 minutes.
 - There is a five-minute generation cooldown between OTPs.
+- Attendance cannot be initiated on a holiday or on weekends.
 - After expiry the admin must generate a new OTP.
 - Each OTP can be used by multiple employees in the selected department while it is valid.
 
@@ -167,6 +185,96 @@ Steps:
 - Visible attendance fields are employee ID, employee name, marked time, and status.
 - Records can be filtered by month and paginated.
 - Search is only meaningful for the admin "All" view.
+- The Attendance page also has a "Corrections" button (admins) and a "Request Correction" button (employees).
+
+## How to Request an Attendance Correction
+Path: /attendance
+Roles: EMPLOYEE
+Steps:
+1. Open the Attendance page (/attendance).
+2. Click "Request Correction".
+3. Pick the date (cannot be a future date) and choose the requested status (PRESENT or ABSENT).
+4. Enter the reason and optionally attach a proof file.
+5. Submit the request.
+6. View your request status under "My Requests" in the panel.
+   Rules:
+- Only one PENDING correction request per employee per date is allowed.
+- The requested status must differ from the current status; the current status defaults to ABSENT if no attendance record exists for that date.
+- The reason is required and limited to 1000 characters.
+- A rejected request can be resubmitted for the same date.
+- The employee receives a notification when the request is approved or rejected.
+
+## How to Review Attendance Corrections
+Path: /attendance
+Roles: ADMIN
+Steps:
+1. Open the Attendance page (/attendance).
+2. Click "Corrections" to open the Corrections panel.
+3. Filter by status (PENDING, APPROVED, REJECTED) or search by employee or reason.
+4. Click "Approve" or "Reject" on a pending request.
+5. Optionally add a note to the employee before confirming.
+   Rules:
+- Approving a correction updates the attendance record for that date and marks it with method CORRECTION.
+- If no attendance record existed for that date, one is created on approval.
+- Approving does not check or deduct from leave balances.
+- Rejecting a request leaves the attendance record unchanged.
+- Both approvals and rejections write to the audit log and notify the employee.
+
+## How to Apply for Leave
+Path: /leaves
+Roles: EMPLOYEE
+Steps:
+1. Open the Leaves page (/leaves).
+2. Review your leave balances at the top (Casual, Sick, Earned, Unpaid).
+3. In the Apply for Leave form, choose the leave type, from date, to date, and enter a reason.
+4. Click "Apply".
+5. Your request appears under "My Leaves" with status PENDING.
+   Rules:
+- Leave types are CASUAL (12/year), SICK (12/year), EARNED (15/year), and UNPAID (no cap).
+- Paid leave types check your balance before the request is accepted; UNPAID has no balance cap.
+- Overlapping requests with any PENDING or APPROVED leave for the same dates are blocked.
+- Leave cannot exceed 30 consecutive days.
+- The request goes to the admin for approval; approving decrements your balance; rejecting leaves the balance unchanged.
+
+## How to Approve or Reject Leave Requests
+Path: /leaves
+Roles: ADMIN
+Steps:
+1. Open the Leaves page (/leaves).
+2. In the "Leave Requests" tab, choose a status filter (Pending, Approved, Rejected, All).
+3. Review the request row (employee, type, dates, days, reason).
+4. Click "Approve" or "Reject".
+   Rules:
+- Approving a paid leave type increments the employee's used balance for that year; if there is not enough balance, the approve fails.
+- Unpaid leave does not touch balances.
+- Approving or rejecting writes to the audit log and notifies the employee.
+- The Leave Calendar tab shows approved leaves for the selected month.
+
+## How to Manage Company Holidays
+Path: /leaves
+Roles: ADMIN
+Steps:
+1. Open the Leaves page (/leaves).
+2. Click "Manage Holidays" in the top-right corner of the Leaves page.
+3. On the Holidays page, click "Add Holiday".
+4. Enter the date and name and save.
+5. Edit or delete an existing holiday from the holiday table.
+   Rules:
+- Holidays are per organization.
+- A duplicate date within the same organization is rejected.
+- Attendance OTP generation is rejected on a holiday date.
+- Salary absent-day calculation skips holiday weekdays.
+- Upcoming holidays appear on the dashboard for all users.
+
+## How to View Upcoming Holidays
+Path: /
+Roles: ADMIN,EMPLOYEE
+Steps:
+1. Open the Dashboard (/).
+2. The "Upcoming Holidays" card shows holidays in the next 6 months.
+   Rules:
+- The card is read-only.
+- Holiday CRUD is in Leaves → Manage Holidays (admin only).
 
 ## How to Create or Update a Salary Structure
 Path: /finance
@@ -194,6 +302,23 @@ Steps:
 - The employee must already have a salary structure.
 - Salary can only be generated for a completed month.
 - A salary slip is generated per employee per month/year.
+- Present days include approved paid leave days; holidays and weekends are excluded from working days.
+- Unpaid leave days are counted as absent and deducted.
+
+## How to Generate Salary Slips for All Employees
+Path: /finance
+Roles: ADMIN
+Steps:
+1. Log in as an ADMIN and open the Finance page (/finance).
+2. Click "Generate for All".
+3. Pick the month and year in the modal.
+4. Click "Generate for All" to run.
+5. A summary shows how many slips were generated and how many were skipped (with reasons).
+   Rules:
+- Only ACTIVE employees with a salary structure are generated.
+- Employees without a salary structure are skipped.
+- Employees who already have a slip for that month/year are skipped.
+- The same holidays, weekends, paid leave, and unpaid leave rules apply to every generated slip.
 
 ## How to View and Download a Salary Slip
 Path: /finance
@@ -207,6 +332,7 @@ Steps:
    Rules:
 - Slip details include employee ID, salary period, working days, present days, absent days, gross salary, deductions, and net salary.
 - Net salary is derived from gross salary and deductions.
+- The downloaded PDF shows the company name from the organization settings (not "HR-Stack").
 
 ## How to Replace a Salary Slip
 Path: /finance
@@ -219,6 +345,34 @@ Steps:
    Rules:
 - Only PDF files are accepted for replacement.
 - The Replace button only appears when the backend marks the slip as replaceable.
+
+## How to View Payroll Reports
+Path: /finance
+Roles: ADMIN
+Steps:
+1. Open the Finance page (/finance) as an ADMIN.
+2. Click the "Reports" tab.
+3. Pick the month and year at the top.
+4. Review the summary cards (Employees, Gross, Deductions, Net, Avg Net).
+5. Review the Disbursement List and Deduction Report tables.
+   Rules:
+- Reports are read-only; they aggregate the existing salary slips for the selected month/year.
+- Summary totals include every salary slip for that month.
+- Disbursement rows show Gross, Deductions, and Net per employee.
+- Deduction rows show Total Deductions and the percentage of gross.
+- Reports only show your organization's data.
+
+## How to Export Payroll Reports
+Path: /finance
+Roles: ADMIN
+Steps:
+1. Open the Finance page (/finance) as an ADMIN and switch to the "Reports" tab.
+2. Pick the month and year.
+3. Click "Download Disbursement CSV" or "Download Deduction CSV".
+   Rules:
+- Each download is a CSV file.
+- The disbursement CSV has Employee ID, Employee Name, Gross Salary, Deductions, Net Salary, plus a TOTAL row.
+- The deduction CSV has Employee ID, Employee Name, Total Deductions, and % of Gross.
 
 ## How to Upload Employee Documents
 Path: /settings
@@ -340,6 +494,52 @@ Steps:
 - Company admins can rename their organization from the Settings page.
 - System admin profile data is read-only in the UI.
 
+## How to Update Personal and Contact Information
+Path: /settings
+Roles: ADMIN,EMPLOYEE
+Steps:
+1. Open Settings → Profile → "Personal & Contact" accordion.
+2. Click the pencil icon to edit.
+3. Fill Address, Emergency Contact Name, and Emergency Contact Phone.
+4. Click "Save Personal Info".
+   Rules:
+- These fields save immediately with no approval needed.
+- Address is free text; emergency contact phone is up to 15 digits.
+- Changes are reflected in your profile right away.
+
+## How to Request a Sensitive Profile Change (Bank & Compliance)
+Path: /settings
+Roles: ADMIN,EMPLOYEE
+Steps:
+1. Open Settings → Profile → "Bank & Compliance" accordion.
+2. Click the pencil icon to edit.
+3. Update PAN Number, Bank Name, Account Number, or IFSC Code.
+4. Click "Request Changes".
+5. The change goes to the admin for approval.
+   Rules:
+- Sensitive fields are PAN Number, Bank Name, Account Number, and IFSC Code.
+- PAN must be 10 characters (e.g. ABCDE1234F).
+- IFSC must be 11 characters (e.g. ABCD0123456).
+- Account number must be 6-30 characters.
+- Bank name must be 100 characters or less.
+- A pending request blocks another request for the same field until it is approved or rejected.
+- Approved values appear in your profile on the next load; rejected values stay unchanged.
+
+## How to Review Profile Change Requests
+Path: /admins
+Roles: ADMIN
+Steps:
+1. Open the Administrators page (/admins).
+2. Click "Profile Changes" next to the administrator directory header.
+3. Open the panel to see pending requests grouped by employee.
+4. Click a group to expand the field changes.
+5. Click "Approve All" or "Reject All" for that employee.
+   Rules:
+- A red badge on the Profile Changes button shows how many employees have pending changes.
+- Approving updates the sensitive fields on the employee record and notifies the employee.
+- Rejecting leaves the employee record unchanged and notifies the employee.
+- Each action writes to the audit log.
+
 ## How to Change Your Password
 Path: /settings
 Roles: ADMIN,EMPLOYEE
@@ -373,6 +573,20 @@ Steps:
    Rules:
 - Push notifications can be enabled per browser.
 - Signed-in sessions poll notifications every 30 seconds when the browser tab is visible.
+
+## How to Customize Company Branding
+Path: /settings
+Roles: ADMIN
+Steps:
+1. Open Settings → Profile → "Branding" section (visible to company admins only).
+2. Upload a logo (PNG or JPG, up to 1 MB).
+3. Pick a primary colour with the colour picker or enter a hex value like #2563EB.
+4. Click "Save Branding".
+   Rules:
+- The logo appears in the top-left navbar next to the company name.
+- The primary colour is applied to buttons and the active menu items for every user of your company.
+- Removing the logo reverts the navbar to the company name only.
+- Every user of the company sees the same logo and colour after saving.
 
 ## How to Approve, Reject, Suspend, or Activate a Company
 Path: /organizations
@@ -409,7 +623,7 @@ Steps:
 2. Use the unread, read, or all filters.
 3. Mark one notification as read, or mark all as read.
    Rules:
-- Notifications are generated for invitations, document requests, approvals, and announcements.
+- Notifications are generated for invitations, document requests, approvals, announcements, leaves, attendance corrections, and profile changes.
 - Signed-in sessions poll notifications every 30 seconds when the browser tab is visible.
 - Push notifications can be enabled per browser.
 

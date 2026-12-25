@@ -5,16 +5,20 @@ import com.hrstack.hr_stack.dto.OrganizationListItem;
 import com.hrstack.hr_stack.dto.OrganizationMeResponse;
 import com.hrstack.hr_stack.dto.OrganizationStatsResponse;
 import com.hrstack.hr_stack.dto.PageResponse;
+import com.hrstack.hr_stack.dto.RenameOrganizationRequest;
 import com.hrstack.hr_stack.entity.Employee;
 import com.hrstack.hr_stack.entity.Organization;
 import com.hrstack.hr_stack.enums.OrganizationStatus;
+import com.hrstack.hr_stack.exception.AccessDeniedException;
 import com.hrstack.hr_stack.exception.BadRequestException;
 import com.hrstack.hr_stack.exception.ResourceNotFoundException;
 import com.hrstack.hr_stack.repository.EmployeeRepository;
 import com.hrstack.hr_stack.repository.InvitationRepository;
 import com.hrstack.hr_stack.repository.OrganizationDocumentRepository;
 import com.hrstack.hr_stack.repository.OrganizationRepository;
+import com.hrstack.hr_stack.security.Roles;
 import com.hrstack.hr_stack.util.SearchUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -27,9 +31,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import com.hrstack.hr_stack.dto.RenameOrganizationRequest;
-import com.hrstack.hr_stack.exception.AccessDeniedException;
-import com.hrstack.hr_stack.security.Roles;
 
 @Service
 public class OrganizationService {
@@ -49,19 +50,25 @@ public class OrganizationService {
     private final InvitationRepository invitationRepository;
     private final InvitationService invitationService;
     private final OrganizationAuditService auditService;
+    private final MinioStorageService minioStorageService;
+
+    @Value("${s3.permanent-bucket}")
+    private String permanentBucket;
 
     public OrganizationService(EmployeeRepository employeeRepository,
                                OrganizationRepository organizationRepository,
                                OrganizationDocumentRepository documentRepository,
                                InvitationRepository invitationRepository,
                                InvitationService invitationService,
-                               OrganizationAuditService auditService) {
+                               OrganizationAuditService auditService,
+                               MinioStorageService minioStorageService) {
         this.employeeRepository = employeeRepository;
         this.organizationRepository = organizationRepository;
         this.documentRepository = documentRepository;
         this.invitationRepository = invitationRepository;
         this.invitationService = invitationService;
         this.auditService = auditService;
+        this.minioStorageService = minioStorageService;
     }
 
     /** Company of the logged-in user. System admin has none (404). */
@@ -78,13 +85,7 @@ public class OrganizationService {
         Organization org = organizationRepository.findById(employee.getOrganizationId())
                 .orElseThrow(() -> new ResourceNotFoundException("Organization not found"));
 
-        return new OrganizationMeResponse(
-                org.getId(),
-                org.getName(),
-                org.getOrgCode(),
-                org.getStatus(),
-                org.getRejectionReason(),
-                org.getSuspendReason());
+        return toMeResponse(org);
     }
 
     /** Company admin renames their own company. System admin / employees are rejected. */
@@ -109,13 +110,7 @@ public class OrganizationService {
         String oldName = org.getName();
 
         if (newName.equals(oldName)) {
-            return new OrganizationMeResponse(
-                    org.getId(),
-                    org.getName(),
-                    org.getOrgCode(),
-                    org.getStatus(),
-                    org.getRejectionReason(),
-                    org.getSuspendReason());
+            return toMeResponse(org);
         }
 
         org.setName(newName);
@@ -125,13 +120,7 @@ public class OrganizationService {
         auditService.log(org.getId(), employee.getId(), "ORG_RENAMED",
                 "Company renamed: " + oldName + " -> " + newName);
 
-        return new OrganizationMeResponse(
-                org.getId(),
-                org.getName(),
-                org.getOrgCode(),
-                org.getStatus(),
-                org.getRejectionReason(),
-                org.getSuspendReason());
+        return toMeResponse(org);
     }
 
     /** Dashboard cards. */
@@ -215,6 +204,114 @@ public class OrganizationService {
                 "ORG_CREATED", "Created by system admin");
 
         return toListItem(organization, 0, "NONE");
+    }
+
+    // =========================================================
+    // TASK 095 — Branding
+
+    /** Admin: presigned upload URL for a logo. */
+    @Transactional(readOnly = true)
+    public String logoUploadUrl(String email, String fileName, String contentType) {
+        Employee actor = requireCompanyAdmin(email);
+
+        if (fileName == null || fileName.isBlank()) {
+            throw new BadRequestException("fileName is required");
+        }
+        if (contentType == null
+                || !(contentType.equalsIgnoreCase("image/png")
+                || contentType.equalsIgnoreCase("image/jpeg"))) {
+            throw new BadRequestException("Logo must be PNG or JPG");
+        }
+
+        String ext = contentType.equalsIgnoreCase("image/png") ? ".png" : ".jpg";
+        String key = "branding/" + actor.getOrganizationId() + "/logo" + ext;
+
+        return minioStorageService.getPresignedUploadUrl(permanentBucket, key);
+    }
+
+    /** Admin: save branding (logo is picked up if it exists in S3 + primary colour). */
+    @Transactional
+    public OrganizationMeResponse saveBranding(String email, String primaryColor) {
+        Employee actor = requireCompanyAdmin(email);
+
+        if (primaryColor == null || !primaryColor.matches("^#[0-9A-Fa-f]{6}$")) {
+            throw new BadRequestException("primaryColor must be a hex value like #2563EB");
+        }
+
+        Organization org = organizationRepository.findById(actor.getOrganizationId())
+                .orElseThrow(() -> new ResourceNotFoundException("Organization not found"));
+
+        // If the admin just uploaded a logo, detect its key and store it
+        String pngKey = "branding/" + org.getId() + "/logo.png";
+        String jpgKey = "branding/" + org.getId() + "/logo.jpg";
+
+        if (minioStorageService.exists(permanentBucket, pngKey)) {
+            org.setLogoObjectKey(pngKey);
+        } else if (minioStorageService.exists(permanentBucket, jpgKey)) {
+            org.setLogoObjectKey(jpgKey);
+        }
+
+        org.setPrimaryColor(primaryColor.toUpperCase());
+        org.setUpdatedOn(System.currentTimeMillis());
+        organizationRepository.save(org);
+
+        auditService.log(org.getId(), actor.getId(), "BRANDING_UPDATED",
+                "Primary colour set to " + primaryColor);
+
+        return toMeResponse(org);
+    }
+
+    /** Admin: remove the logo. */
+    @Transactional
+    public OrganizationMeResponse removeLogo(String email) {
+        Employee actor = requireCompanyAdmin(email);
+
+        Organization org = organizationRepository.findById(actor.getOrganizationId())
+                .orElseThrow(() -> new ResourceNotFoundException("Organization not found"));
+
+        if (org.getLogoObjectKey() != null) {
+            try {
+                minioStorageService.delete(permanentBucket, org.getLogoObjectKey());
+            } catch (Exception ignored) { }
+            org.setLogoObjectKey(null);
+        }
+
+        org.setUpdatedOn(System.currentTimeMillis());
+        organizationRepository.save(org);
+
+        auditService.log(org.getId(), actor.getId(),
+                "BRANDING_LOGO_REMOVED", "Logo removed");
+
+        return toMeResponse(org);
+    }
+
+    private Employee requireCompanyAdmin(String email) {
+        Employee employee = employeeRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        if (!Roles.ADMIN.equalsIgnoreCase(employee.getRole())) {
+            throw new AccessDeniedException("Only a company admin can manage branding.");
+        }
+        if (employee.getOrganizationId() == null) {
+            throw new BadRequestException("No organization linked to this account");
+        }
+        return employee;
+    }
+
+    private OrganizationMeResponse toMeResponse(Organization org) {
+        String logoUrl = null;
+        if (org.getLogoObjectKey() != null && !org.getLogoObjectKey().isBlank()) {
+            logoUrl = minioStorageService.getSignedUrl(permanentBucket, org.getLogoObjectKey());
+        }
+        return new OrganizationMeResponse(
+                org.getId(),
+                org.getName(),
+                org.getOrgCode(),
+                org.getStatus(),
+                org.getRejectionReason(),
+                org.getSuspendReason(),
+                logoUrl,
+                org.getPrimaryColor());
     }
 
     // ---------------------------------------------------------------
