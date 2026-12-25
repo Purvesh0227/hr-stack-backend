@@ -171,6 +171,10 @@ public class SecurityConfig {
 
                         //organization
                         .requestMatchers("/organization/me").authenticated()
+                        .requestMatchers(
+                                "/organization/me/branding",
+                                "/organization/me/branding/**"
+                        ).hasRole("ADMIN")
                         .requestMatchers("/organization/**").hasRole("SYSTEM_ADMIN")
 
                          
