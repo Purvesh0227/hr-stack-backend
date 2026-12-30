@@ -12,11 +12,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-/*
- * FULL REPLACEMENT of the existing EmailService.
- * Existing 3-argument sendHtmlEmail behaves exactly as before.
- * NEW: 5-argument overload that adds one attachment (Brevo "attachment" array).
- */
+
 @Service
 public class EmailService {
 

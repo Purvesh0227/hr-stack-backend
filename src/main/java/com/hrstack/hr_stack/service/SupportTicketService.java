@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
+import com.hrstack.hr_stack.security.Roles;
 
 @Service
 public class SupportTicketService {
@@ -164,18 +165,44 @@ public class SupportTicketService {
                     .replace("{{subject}}", ticket.getSubject())
                     .replace("{{message}}", ticket.getMessage().replace("\n", "<br>"));
 
-            emailService.sendHtmlEmail(
-                    supportEmail,
-                    "New Support Ticket: " + ticket.getSubject(),
-                    htmlBody);
+            List<String> recipients = resolveRecipientEmails(ticket);
+            for (String recipient : recipients) {
+                emailService.sendHtmlEmail(recipient, "New Support Ticket: " + ticket.getSubject(), htmlBody);
+            }
         } catch (Exception e) {
             System.err.println("Failed to send support ticket email: " + e.getMessage());
         }
     }
 
+    private List<String> resolveRecipientEmails(SupportTicket ticket) {
+        UUID orgId = ticket.getOrganizationId();
+        if (orgId == null) {
+            return List.of(supportEmail);
+        }
+
+        List<Employee> admins = employeeRepository
+                .findByOrganizationIdAndRoleIgnoreCase(orgId, Roles.ADMIN);
+
+        if (admins.isEmpty()) {
+            return List.of(supportEmail);
+        }
+
+        boolean raisedByAdmin = admins.stream()
+                .anyMatch(a -> a.getEmail() != null
+                        && a.getEmail().equalsIgnoreCase(ticket.getEmployeeEmail()));
+
+        if (raisedByAdmin) {
+            return List.of(supportEmail);
+        }
+
+        return admins.stream()
+                .map(Employee::getEmail)
+                .filter(e -> e != null && !e.isBlank())
+                .toList();
+    }
+
     /**
      * Admin ticket list.
-     * TASK 080: scoped to the admin's org.
      */
     public Page<TicketResponse> getTickets(String status, int page, int size) {
         UUID orgId = currentUserOrg.requireOrgId();
